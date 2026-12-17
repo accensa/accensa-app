@@ -1,6 +1,6 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { SETTLE_METHODS, isSettleMethod } from '@accensa/sdk';
-import { parseSettlementReport } from './settlement-report';
+import { parseSettlementReport, REPORTED_AT_REQUIRED_AFTER } from './settlement-report';
 
 const TX = 'a'.repeat(64);
 const PAYER = 'G' + 'A'.repeat(55);
@@ -15,6 +15,7 @@ function expectError(body: unknown, match: RegExp) {
 
 describe('parseSettlementReport', () => {
   afterEach(() => {
+    vi.useRealTimers();
     delete process.env.HOOK_MAX_AGE_MS;
     delete process.env.HOOK_MAX_FUTURE_MS;
   });
@@ -159,6 +160,24 @@ describe('parseSettlementReport', () => {
     const futureDate = new Date(Date.now() + 450000).toISOString();
     const result = parseSettlementReport({ ...valid, reported_at: futureDate });
     expect(result.ok).toBe(true);
+  });
+
+  it('accepts omitted reported_at before REPORTED_AT_REQUIRED_AFTER and rejects it after', () => {
+    vi.useFakeTimers();
+
+    vi.setSystemTime(new Date(REPORTED_AT_REQUIRED_AFTER.getTime() - 1000));
+    const before = parseSettlementReport(valid);
+    expect(before.ok).toBe(true);
+    if (before.ok) expect(before.report.reportedAt).toBeNull();
+
+    vi.setSystemTime(new Date(REPORTED_AT_REQUIRED_AFTER.getTime() + 1000));
+    const afterMissing = parseSettlementReport(valid);
+    expect(afterMissing).toEqual({ ok: false, error: 'reported_at is required' });
+
+    const nowIso = new Date().toISOString();
+    const afterProvided = parseSettlementReport({ ...valid, reported_at: nowIso });
+    expect(afterProvided.ok).toBe(true);
+    if (afterProvided.ok) expect(afterProvided.report.reportedAt).toBe(nowIso);
   });
 });
 

@@ -20,8 +20,12 @@ export interface MerchantConfigChange {
   merchantId: number;
   /** The field that changed, e.g. `webhook_url` or `asset_contract_ids`. */
   field: string;
-  /** The new value after the change, or `__cleared__` when nulled. */
+  /**
+   * The previous value before the change, or `null` when unset. Cleared values
+   * are stored as `null`, never the `__cleared__` marker.
+   */
   before: string | null;
+  /** The new value after the change, or `null` when cleared. */
   after: string | null;
   /** Who/what made the change: `profile_patch`, `indexer_event`, … */
   source: string;
