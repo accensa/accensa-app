@@ -48,20 +48,20 @@ export function createSocialShareLinks(
   amount: string,
   asset: string,
 ) {
-  const imageUrl = createReceiptShareUrl(origin, txHash);
+  const receiptUrl = createReceiptShareUrl(origin, txHash);
   const ogImageUrl = new URL('/api/og/receipt', origin);
   ogImageUrl.searchParams.set('txHash', txHash);
   const text = `Anchored Stellar payment: ${amount} ${asset}`;
   const x = new URL('https://twitter.com/intent/tweet');
   x.searchParams.set('text', text);
-  x.searchParams.set('url', imageUrl);
+  x.searchParams.set('url', receiptUrl);
   const warpcast = new URL('https://warpcast.com/~/compose');
   warpcast.searchParams.set('text', text);
   warpcast.searchParams.append('embeds[]', ogImageUrl.toString());
   const bluesky = new URL('https://bsky.app/intent/compose');
-  bluesky.searchParams.set('text', `${text} ${imageUrl}`);
+  bluesky.searchParams.set('text', `${text} ${receiptUrl}`);
   return {
-    imageUrl,
+    imageUrl: receiptUrl,
     ogImageUrl: ogImageUrl.toString(),
     x: x.toString(),
     warpcast: warpcast.toString(),
