@@ -137,12 +137,31 @@ export function segmentFunnel(
   by: 'device' | 'wallet',
   filters: FunnelFilters = {},
 ): Segment[] {
-  const keyOf = (e: CheckoutEvent) => (by === 'wallet' ? normalizeWallet(e.wallet) : e.device);
-  const values = [...new Set(filterEvents(events, filters).map(keyOf))];
-  return values
-    .map((label) => ({
+  const { range, device, wallet } = filters;
+  const normalizedWallet = wallet ? normalizeWallet(wallet) : '';
+  const grouped = new Map<string, CheckoutEvent[]>();
+
+  for (const e of events) {
+    if (
+      (range && (e.ts < range.from || e.ts >= range.to)) ||
+      (device && e.device !== device) ||
+      (normalizedWallet && normalizeWallet(e.wallet) !== normalizedWallet)
+    ) {
+      continue;
+    }
+    const label = by === 'wallet' ? normalizeWallet(e.wallet) : e.device;
+    let bucket = grouped.get(label);
+    if (!bucket) {
+      bucket = [];
+      grouped.set(label, bucket);
+    }
+    bucket.push(e);
+  }
+
+  return [...grouped.entries()]
+    .map(([label, bucket]) => ({
       label,
-      funnel: aggregateFunnel(events, { ...filters, [by]: label }),
+      funnel: aggregateFunnel(bucket),
     }))
     .sort(
       (a, b) => b.funnel.steps[0].count - a.funnel.steps[0].count || a.label.localeCompare(b.label),
