@@ -65,16 +65,22 @@ export function percent(part: number, whole: number): number {
 
 const STEP_INDEX = new Map<FunnelStepKey, number>(FUNNEL_STEPS.map((s, i) => [s.key, i]));
 
+/** Normalise a wallet identifier for case-insensitive comparison and segmentation. */
+function normalizeWallet(wallet: string): string {
+  return wallet.trim().toLowerCase();
+}
+
 export function filterEvents(
   events: CheckoutEvent[],
   filters: FunnelFilters = {},
 ): CheckoutEvent[] {
   const { range, device, wallet } = filters;
+  const normalizedWallet = wallet ? normalizeWallet(wallet) : '';
   return events.filter(
     (e) =>
       (!range || (e.ts >= range.from && e.ts < range.to)) &&
       (!device || e.device === device) &&
-      (!wallet || e.wallet === wallet),
+      (!normalizedWallet || normalizeWallet(e.wallet) === normalizedWallet),
   );
 }
 
@@ -131,7 +137,8 @@ export function segmentFunnel(
   by: 'device' | 'wallet',
   filters: FunnelFilters = {},
 ): Segment[] {
-  const values = [...new Set(filterEvents(events, filters).map((e) => e[by]))];
+  const keyOf = (e: CheckoutEvent) => (by === 'wallet' ? normalizeWallet(e.wallet) : e.device);
+  const values = [...new Set(filterEvents(events, filters).map(keyOf))];
   return values
     .map((label) => ({
       label,
