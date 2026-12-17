@@ -29,14 +29,54 @@ export function fromStroops(stroops: bigint): string {
   return `${negative ? '-' : ''}${abs / SCALE_FACTOR}.${frac}`;
 }
 
-/** Sums decimal amount strings exactly. Unparseable entries are skipped. */
-export function sumAmounts(amounts: string[]): string {
+export interface SkippedAmount {
+  index: number;
+  value: string;
+}
+
+export interface SumAmountsResult {
+  total: string;
+  skipped: SkippedAmount[];
+}
+
+export interface SumAmountsOptions {
+  onSkipped?: (entry: SkippedAmount) => void;
+}
+
+/**
+ * Sums decimal amount strings in integer stroops and reports any unparseable
+ * entries (by index and raw value) rather than dropping them silently.
+ */
+export function sumAmountsWithSkipped(amounts: readonly string[]): SumAmountsResult {
   let total = 0n;
-  for (const amount of amounts) {
-    const stroops = toStroops(amount);
-    if (stroops !== null) total += stroops;
+  const skipped: SkippedAmount[] = [];
+  for (let index = 0; index < amounts.length; index++) {
+    const value = amounts[index];
+    const stroops = toStroops(value);
+    if (stroops === null) {
+      skipped.push({ index, value });
+    } else {
+      total += stroops;
+    }
   }
-  return fromStroops(total);
+  return { total: fromStroops(total), skipped };
+}
+
+/**
+ * Sums decimal amount strings exactly in integer stroops.
+ *
+ * Pass `options.onSkipped` to observe any unparseable entry (with its index
+ * and raw string) instead of silently omitting it, or use
+ * `sumAmountsWithSkipped` for a structured `{ total, skipped }` result.
+ */
+export function sumAmounts(amounts: readonly string[], options?: SumAmountsOptions): string {
+  const { total, skipped } = sumAmountsWithSkipped(amounts);
+  if (options?.onSkipped) {
+    for (const entry of skipped) {
+      options.onSkipped(entry);
+    }
+  }
+  return total;
 }
 
 /**

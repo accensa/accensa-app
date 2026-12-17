@@ -12,21 +12,18 @@
  *   parseAssetCode('EURC:GDXE...');               // "EURC"
  */
 
-import { parseAssetCode, toStroops } from './price-formatter';
-
-export { parseAssetCode, UNKNOWN_ASSET_CODE } from './price-formatter';
+import { fromStroops, toStroops } from './price-formatter';
 
 /** Default decimal precision for Stellar native asset (XLM). */
 export const XLM_DECIMALS = 7;
 
-/** Stroop threshold above which float arithmetic loses precision (2^53). */
-const DOUBLE_SAFE_STROOPS = 9_007_199_254_740_992n;
-
 /**
  * Format a decimal string amount with the given number of decimal places.
  *
- * Uses the browser/Node Intl.NumberFormat for locale-aware thousands
- * separators. Falls back to basic comma formatting when Intl is unavailable.
+ * Uses integer stroop arithmetic (`toStroops` / `fromStroops`) so amounts never
+ * pass through IEEE 754 floating-point parsing. Uses `Intl.NumberFormat` on
+ * `bigint` for locale-aware thousands separators and decimal points, falling
+ * back to basic comma/dot formatting when `Intl` is unavailable.
  *
  * @param amount   Decimal string (e.g. "1234567.89")
  * @param decimals Number of decimal places the asset uses (default 7)
@@ -37,55 +34,40 @@ export function formatPrice(
   decimals: number = XLM_DECIMALS,
   locale: string = 'en-US',
 ): string {
-  const num = parseFloat(amount);
-  if (Number.isNaN(num)) return amount;
-
-  // For amounts whose stroop value is at or above 2^53, parseFloat collapses
-  // adjacent stroop values to the same IEEE 754 double. Use bigint arithmetic.
   const stroops = toStroops(amount);
-  if (stroops !== null) {
-    const absStroops = stroops < 0n ? -stroops : stroops;
-    if (absStroops >= DOUBLE_SAFE_STROOPS) {
-      const SCALE = 10_000_000n;
-      const negative = stroops < 0n;
+  if (stroops === null) return amount;
 
-      // Round to `decimals` fraction digits using half-up rounding on the bigint.
-      let adj = absStroops;
-      if (decimals < XLM_DECIMALS) {
-        const trim = 10n ** BigInt(XLM_DECIMALS - decimals);
-        adj = ((absStroops + trim / 2n) / trim) * trim;
-      }
+  const clampedDecimals = Math.max(0, Math.min(Math.trunc(decimals), XLM_DECIMALS));
+  const negative = stroops < 0n;
+  let absStroops = negative ? -stroops : stroops;
 
-      const intPart = adj / SCALE;
-      const fracPart = adj % SCALE;
-      const fracFull = fracPart.toString().padStart(XLM_DECIMALS, '0').slice(0, decimals);
-      const fracStr = fracFull.replace(/0+$/, '');
+  // Round to `clampedDecimals` fraction digits using half-up rounding on the bigint.
+  if (clampedDecimals < XLM_DECIMALS) {
+    const trim = 10n ** BigInt(XLM_DECIMALS - clampedDecimals);
+    absStroops = ((absStroops + trim / 2n) / trim) * trim;
+  }
 
-      const intNum = Number(intPart);
-      const intFormatted =
-        typeof Intl !== 'undefined' && typeof Intl.NumberFormat === 'function'
-          ? new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(intNum)
-          : intNum.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const [intStr, rawFrac = ''] = fromStroops(absStroops).split('.');
+  const fracStr = rawFrac.slice(0, clampedDecimals).replace(/0+$/, '');
+  const sign = negative && absStroops > 0n ? '-' : '';
 
-      return fracStr
-        ? `${negative ? '-' : ''}${intFormatted}.${fracStr}`
-        : `${negative ? '-' : ''}${intFormatted}`;
+  const hasIntl = typeof Intl !== 'undefined' && typeof Intl.NumberFormat === 'function';
+  let intFormatted: string;
+  let decimalSep = '.';
+
+  if (hasIntl) {
+    const intFormatter = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+    intFormatted = intFormatter.format(BigInt(intStr));
+    if (fracStr) {
+      decimalSep =
+        new Intl.NumberFormat(locale).formatToParts(1.1).find((part) => part.type === 'decimal')
+          ?.value ?? '.';
     }
+  } else {
+    intFormatted = intStr.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   }
 
-  // Float path — exact for amounts below 2^53 stroops.
-  // Intl is available in modern browsers and Node 12+
-  if (typeof Intl !== 'undefined' && typeof Intl.NumberFormat === 'function') {
-    return new Intl.NumberFormat(locale, {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: decimals,
-    }).format(num);
-  }
-
-  // Fallback: basic comma-separated formatting
-  const parts = num.toFixed(decimals).split('.');
-  parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return parts.join('.');
+  return fracStr ? `${sign}${intFormatted}${decimalSep}${fracStr}` : `${sign}${intFormatted}`;
 }
 
 /**

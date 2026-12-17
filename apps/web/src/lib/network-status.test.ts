@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   classifyFailure,
   describeFailure,
+  GENERIC_SERVER_FAILURE_MESSAGE,
   isAbortError,
   isTransportError,
   OFFLINE_MESSAGE,
@@ -73,10 +74,27 @@ describe('describeFailure', () => {
     expect(describeFailure(transportError('Load failed'), true)).toMatch(/Stellar RPC/);
   });
 
-  it('passes a server message straight through - it is the useful part', () => {
-    expect(describeFailure(new Error('merchant address not configured'), true)).toBe(
-      'merchant address not configured',
-    );
+  it.each([
+    ['merchant address not configured', 'merchant address not configured'],
+    ['Unauthorized', 'Unauthorized'],
+    ['  unauthorized  ', 'Unauthorized'],
+    ['invalid_cursor', 'invalid_cursor'],
+    ['Too many requests', 'Too many requests'],
+    ['Payment not found', 'Payment not found'],
+  ])('surfaces allow-listed server error message (%s)', (raw, expected) => {
+    expect(describeFailure(new Error(raw), true)).toBe(expected);
+  });
+
+  it.each([
+    ['database relation error', 'relation payments_archive does not exist'],
+    ['missing env var', 'DATABASE_URL is not configured'],
+    [
+      'internal stack fragment',
+      'Error: connect ECONNREFUSED 127.0.0.1:5432\n    at TCPConnectWrap',
+    ],
+    ['internal route name', 'POST /api/internal/reconcile failed with 500'],
+  ])('replaces unapproved internal server message (%s) with generic sentence', (_label, raw) => {
+    expect(describeFailure(new Error(raw), true)).toBe(GENERIC_SERVER_FAILURE_MESSAGE);
   });
 
   it('never surfaces the raw engine wording of a transport failure', () => {
@@ -84,9 +102,7 @@ describe('describeFailure', () => {
   });
 
   it('falls back when a server failure carries no message', () => {
-    expect(describeFailure(new Error('   '), true)).toBe(
-      'The request failed for an unknown reason.',
-    );
-    expect(describeFailure({ nope: true }, true)).toBe('The request failed for an unknown reason.');
+    expect(describeFailure(new Error('   '), true)).toBe(GENERIC_SERVER_FAILURE_MESSAGE);
+    expect(describeFailure({ nope: true }, true)).toBe(GENERIC_SERVER_FAILURE_MESSAGE);
   });
 });

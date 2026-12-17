@@ -165,14 +165,21 @@ function startOfMonth(ms: number): number {
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
 }
 
+/** Midnight UTC of the first day of the month following `monthStart`. */
+function startOfNextMonth(monthStart: number): number {
+  const date = new Date(monthStart);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+}
+
 /**
  * Folds a set of settled transactions into cumulative savings, split into
  * all-time and current-calendar-month figures.
  *
- * The month window is aligned to midnight UTC so it is deterministic and
- * testable; `now` is injectable for the same reason. Transactions with an
- * unparseable amount or timestamp are counted but contribute no money —
- * the same honest-degradation rule the revenue aggregations use.
+ * The month window is `[monthStart, nextMonthStart)` aligned to midnight UTC
+ * so it is deterministic, testable, and excludes future-dated rows; `now` is
+ * injectable for the same reason. Transactions with an unparseable amount or
+ * timestamp are counted but contribute no money — the same honest-degradation
+ * rule the revenue aggregations use.
  */
 export function summarizeSavings(
   transactions: SettledTransaction[],
@@ -180,6 +187,7 @@ export function summarizeSavings(
 ): SavingsSummary {
   const now = options.now ?? Date.now();
   const monthStart = startOfMonth(now);
+  const nextMonthStart = startOfNextMonth(monthStart);
 
   let traditionalTotal = 0n;
   let actualTotal = 0n;
@@ -200,7 +208,7 @@ export function summarizeSavings(
     actualTotal += accensaStroops;
 
     const ms = Date.parse(tx.ts);
-    if (!Number.isNaN(ms) && ms >= monthStart) {
+    if (!Number.isNaN(ms) && ms >= monthStart && ms < nextMonthStart) {
       monthTraditionalTotal += traditionalStroops;
       monthActualTotal += accensaStroops;
       monthTransactionCount += 1;
@@ -248,5 +256,5 @@ export function formatSavings(savings: string): string {
   const whole = cents / 100n;
   const frac = (cents % 100n).toString().padStart(2, '0');
   const grouped = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return `${negative ? '-' : ''}$${grouped}.${frac}`;
+  return `${negative && cents > 0n ? '-' : ''}$${grouped}.${frac}`;
 }

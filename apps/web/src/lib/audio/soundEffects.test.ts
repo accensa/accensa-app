@@ -68,4 +68,9 @@ describe('checkout sound effects', () => {
     expect(oscillator.start).toHaveBeenCalledOnce();
     vi.unstubAllGlobals();
   });
+
+  it('persists "disabled" in window.localStorage when setSoundEffectsEnabled(false) is called', () => {
+    setSoundEffectsEnabled(false);
+    expect(window.localStorage.getItem('accensa:checkout-sounds')).toBe('disabled');
+  });
 });

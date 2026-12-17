@@ -61,7 +61,12 @@ export function getLogLevel(): number {
   return LOG_LEVELS.info;
 }
 
-export function redact(obj: unknown): unknown {
+export interface RedactOptions {
+  /** Whether to include `Error.stack` when serialising Error instances. */
+  includeStack?: boolean;
+}
+
+export function redact(obj: unknown, options: RedactOptions = {}): unknown {
   if (obj === null || obj === undefined) return obj;
 
   if (typeof obj === 'string') {
@@ -81,8 +86,24 @@ export function redact(obj: unknown): unknown {
 
   if (typeof obj !== 'object') return obj;
 
+  if (obj instanceof Error) {
+    const serialized: Record<string, unknown> = {
+      name: obj.name,
+      message: obj.message,
+    };
+    if (options.includeStack && obj.stack !== undefined) {
+      serialized.stack = obj.stack;
+    }
+    for (const [key, value] of Object.entries(obj)) {
+      if (!(key in serialized)) {
+        serialized[key] = value;
+      }
+    }
+    return redact(serialized, options);
+  }
+
   if (Array.isArray(obj)) {
-    return obj.map(redact);
+    return obj.map((item) => redact(item, options));
   }
 
   const redactedObj: Record<string, unknown> = {};
@@ -91,7 +112,7 @@ export function redact(obj: unknown): unknown {
       redactedObj[key] = '[REDACTED]';
     } else {
       redactedObj[key] =
-        typeof value === 'object' || typeof value === 'string' ? redact(value) : value;
+        typeof value === 'object' || typeof value === 'string' ? redact(value, options) : value;
     }
   }
   return redactedObj;
@@ -100,11 +121,12 @@ export function redact(obj: unknown): unknown {
 function logMessage(level: string, message: string, meta?: Record<string, unknown>) {
   if (LOG_LEVELS[level as LogLevel] < getLogLevel()) return;
 
+  const includeStack = level === 'debug';
   const entry = {
     level,
     message,
     timestamp: new Date().toISOString(),
-    ...((redact(meta || {}) as object) || {}),
+    ...((redact(meta || {}, { includeStack }) as object) || {}),
   };
 
   console.log(JSON.stringify(entry));

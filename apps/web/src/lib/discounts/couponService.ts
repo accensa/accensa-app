@@ -111,6 +111,24 @@ export function computeDiscountAmount(orderAmount: string, discount: Coupon['dis
   return fromStroops(discountStroops < amountStroops ? discountStroops : amountStroops);
 }
 
+const DATE_ONLY_EXPIRY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Parses a coupon expiry timestamp to epoch milliseconds.
+ *
+ * Date-only ISO 8601 strings (`YYYY-MM-DD`) are valid through `23:59:59.999Z`
+ * on that date, so the exclusive expiry instant is the following midnight UTC.
+ * Full timestamps keep their exact parsed instant.
+ */
+function parseExpiryMs(expiresAt: string): number {
+  const trimmed = expiresAt.trim();
+  if (DATE_ONLY_EXPIRY_RE.test(trimmed)) {
+    const endOfDay = Date.parse(`${trimmed}T23:59:59.999Z`);
+    return Number.isNaN(endOfDay) ? Number.NaN : endOfDay + 1;
+  }
+  return Date.parse(trimmed);
+}
+
 /**
  * Validates a coupon against an order and, when valid, returns the discount
  * and the resulting final amount.
@@ -131,7 +149,7 @@ export function validateCoupon(
   }
 
   if (coupon.expiresAt) {
-    const expiry = Date.parse(coupon.expiresAt);
+    const expiry = parseExpiryMs(coupon.expiresAt);
     if (Number.isNaN(expiry)) {
       throw new Error(`CouponService: coupon '${coupon.code}' has an unparseable expiry`);
     }

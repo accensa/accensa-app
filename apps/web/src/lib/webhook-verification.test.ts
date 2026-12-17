@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   verifyWebhookSignature,
+  verifyWebhookRequestSignature,
   verifyOutboundWebhookDelivery,
   signWebhookSignature,
   generateWebhookSecret,
@@ -19,9 +20,11 @@ describe('Webhook Verification', () => {
     expect(generated.length).toBe(64);
   });
 
-  it('signs and verifies webhook signatures correctly with raw body', () => {
+  it('signs and verifies webhook signatures synchronously with raw body', () => {
     const signature = signWebhookSignature(body, secret);
-    expect(verifyWebhookSignature(body, signature, secret)).toBe(true);
+    const result = verifyWebhookSignature(body, signature, secret);
+    expect(typeof result).toBe('boolean');
+    expect(result).toBe(true);
   });
 
   it('rejects invalid signatures or wrong secrets with raw body', () => {
@@ -31,7 +34,7 @@ describe('Webhook Verification', () => {
     expect(verifyWebhookSignature(body, 'not-a-hex-signature', secret)).toBe(false);
   });
 
-  it('handles Request objects correctly', async () => {
+  it('verifies Request objects asynchronously and reads the body once', async () => {
     const signature = signWebhookSignature(body, secret);
     const req = new Request('https://example.com/webhook', {
       method: 'POST',
@@ -40,9 +43,13 @@ describe('Webhook Verification', () => {
       },
       body,
     });
+    const textSpy = vi.spyOn(req, 'text');
 
-    const isValid = await verifyWebhookSignature(req, secret);
-    expect(isValid).toBe(true);
+    const resultPromise = verifyWebhookRequestSignature(req, secret);
+    expect(resultPromise).toBeInstanceOf(Promise);
+    expect(await resultPromise).toBe(true);
+    expect(textSpy).toHaveBeenCalledTimes(1);
+    expect(req.bodyUsed).toBe(true);
   });
 
   it('rejects Request objects with missing or invalid secret/signature', async () => {
@@ -50,8 +57,8 @@ describe('Webhook Verification', () => {
       method: 'POST',
       body,
     });
-    expect(await verifyWebhookSignature(reqMissingSig, secret)).toBe(false);
-    expect(await verifyWebhookSignature(reqMissingSig, '')).toBe(false);
+    expect(await verifyWebhookRequestSignature(reqMissingSig, secret)).toBe(false);
+    expect(await verifyWebhookRequestSignature(reqMissingSig, '')).toBe(false);
 
     const signature = signWebhookSignature(body, secret);
     const req = new Request('https://example.com/webhook', {
@@ -61,7 +68,7 @@ describe('Webhook Verification', () => {
       },
       body,
     });
-    expect(await verifyWebhookSignature(req, '')).toBe(false);
+    expect(await verifyWebhookRequestSignature(req, '')).toBe(false);
   });
 
   it('supports verifyOutboundWebhookDelivery helper', () => {
@@ -95,7 +102,7 @@ describe('Webhook timestamp replay protection', () => {
     const timestamp = now();
     const req = timestampedRequest(timestamp, signWebhookSignature(body, secret, timestamp));
 
-    expect(await verifyWebhookSignature(req, secret)).toBe(true);
+    expect(await verifyWebhookRequestSignature(req, secret)).toBe(true);
   });
 
   it('accepts a timestamp supplied by the caller instead of a header', () => {
@@ -110,9 +117,9 @@ describe('Webhook timestamp replay protection', () => {
     const timestamp = now() - DEFAULT_WEBHOOK_TOLERANCE_SECONDS - 1;
     const signature = signWebhookSignature(body, secret, timestamp);
 
-    expect(await verifyWebhookSignature(timestampedRequest(timestamp, signature), secret)).toBe(
-      false,
-    );
+    expect(
+      await verifyWebhookRequestSignature(timestampedRequest(timestamp, signature), secret),
+    ).toBe(false);
     expect(verifyWebhookSignature(body, signature, secret, { timestamp })).toBe(false);
   });
 
@@ -120,9 +127,9 @@ describe('Webhook timestamp replay protection', () => {
     const timestamp = now() + 60;
     const signature = signWebhookSignature(body, secret, timestamp);
 
-    expect(await verifyWebhookSignature(timestampedRequest(timestamp, signature), secret)).toBe(
-      false,
-    );
+    expect(
+      await verifyWebhookRequestSignature(timestampedRequest(timestamp, signature), secret),
+    ).toBe(false);
     expect(verifyWebhookSignature(body, signature, secret, { timestamp })).toBe(false);
   });
 
@@ -130,9 +137,9 @@ describe('Webhook timestamp replay protection', () => {
     const original = now();
     const signature = signWebhookSignature(body, secret, original);
 
-    expect(await verifyWebhookSignature(timestampedRequest(original + 1, signature), secret)).toBe(
-      false,
-    );
+    expect(
+      await verifyWebhookRequestSignature(timestampedRequest(original + 1, signature), secret),
+    ).toBe(false);
   });
 
   it('rejects malformed timestamps and bad tolerance values', () => {
@@ -166,7 +173,7 @@ describe('Webhook timestamp replay protection', () => {
       body,
     });
 
-    expect(await verifyWebhookSignature(req, secret)).toBe(true);
+    expect(await verifyWebhookRequestSignature(req, secret)).toBe(true);
     expect(verifyWebhookSignature(body, signature, secret)).toBe(true);
   });
 });

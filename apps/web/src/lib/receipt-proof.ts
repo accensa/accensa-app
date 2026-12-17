@@ -36,6 +36,8 @@ export type ParseResult = { ok: true; receipt: ParsedReceipt } | { ok: false; er
 /** Upper bound on a dropped file; a receipt is well under a kilobyte per proof step. */
 export const MAX_RECEIPT_BYTES = 256 * 1024;
 
+const utf8Encoder = new TextEncoder();
+
 const stripHex = (v: string) => v.trim().replace(/^0x/i, '').toLowerCase();
 const isHex = (v: unknown, bytes: number): v is string =>
   typeof v === 'string' && new RegExp(`^[0-9a-f]{${bytes * 2}}$`).test(stripHex(v));
@@ -51,7 +53,9 @@ function parseParty(value: unknown, who: string): PartySignature | undefined | s
 }
 
 export function parseReceiptJson(text: string): ParseResult {
-  if (text.length > MAX_RECEIPT_BYTES) return { ok: false, error: 'Receipt file is too large.' };
+  if (utf8Encoder.encode(text).byteLength > MAX_RECEIPT_BYTES) {
+    return { ok: false, error: 'Receipt file is too large.' };
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(text);

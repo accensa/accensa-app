@@ -3,6 +3,7 @@ import {
   aggregateGasFees,
   formatFeeToVolumeRatio,
   gasCsvExport,
+  gasCsvFilename,
   gasLogToCsv,
   parseGasFeeLogEntry,
   stroopsToXlm,
@@ -171,5 +172,11 @@ describe('gasLogToCsv', () => {
     const csv = gasLogToCsv([]);
     expect(csv.endsWith('\r\n')).toBe(true);
     expect(csv.split('\r\n').filter(Boolean)).toHaveLength(1);
+  });
+});
+
+describe('gasCsvFilename', () => {
+  it('formats a fixed local date as accensa_gas_fees_YYYY-MM-DD.csv', () => {
+    expect(gasCsvFilename(new Date(2026, 0, 5))).toBe('accensa_gas_fees_2026-01-05.csv');
   });
 });
