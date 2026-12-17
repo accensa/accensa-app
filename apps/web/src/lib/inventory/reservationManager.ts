@@ -136,11 +136,20 @@ export class InventoryReservationManager {
         }
         const priorLines = await tx.reservationLines(previous.id);
         if (!sameLines(priorLines, items)) return { ok: false, reason: 'checkout_conflict' };
+        const stocks = await this.store.listStock(
+          input.merchantId,
+          items.map((item) => item.sku),
+          now,
+        );
+        const available: Record<string, number> = {};
+        for (const stock of stocks) {
+          available[stock.sku] = stock.available;
+        }
         return {
           ok: true,
           reservationId: previous.id,
           expiresAt: previous.expiresAt,
-          available: {},
+          available,
         };
       }
 

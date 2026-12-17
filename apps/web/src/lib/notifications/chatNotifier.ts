@@ -94,6 +94,17 @@ export async function saveChatNotifierConfig(
   merchantId: number,
   update: ChatNotifierUpdate,
 ): Promise<ChatNotifierConfig> {
+  let normalizedDiscordWebhookUrl: string | null | undefined = update.discordWebhookUrl;
+  if (normalizedDiscordWebhookUrl === '') {
+    normalizedDiscordWebhookUrl = null;
+  } else if (
+    normalizedDiscordWebhookUrl !== undefined &&
+    normalizedDiscordWebhookUrl !== null &&
+    !isValidDiscordWebhookUrl(normalizedDiscordWebhookUrl)
+  ) {
+    throw new Error('Discord webhook URL must be an official Discord HTTPS webhook');
+  }
+
   const current = await getChatNotifierConfig(client, merchantId);
   const next = {
     telegramBotToken:
@@ -101,7 +112,9 @@ export async function saveChatNotifierConfig(
     telegramChatId:
       update.telegramChatId === undefined ? current.telegramChatId : update.telegramChatId,
     discordWebhookUrl:
-      update.discordWebhookUrl === undefined ? current.discordWebhookUrl : update.discordWebhookUrl,
+      normalizedDiscordWebhookUrl === undefined
+        ? current.discordWebhookUrl
+        : normalizedDiscordWebhookUrl,
     eventFilter: update.eventFilter ?? current.eventFilter,
   };
   await client.query(

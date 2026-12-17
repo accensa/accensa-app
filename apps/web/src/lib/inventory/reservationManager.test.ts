@@ -206,4 +206,27 @@ describe('InventoryReservationManager', () => {
     expect(await manager.finish(1, held.reservationId, 'release')).toBe(true);
     expect((await manager.stockLevels(1))[0].available).toBe(3);
   });
+
+  it('returns the same availability map on repeated reserve calls without double-reserving stock', async () => {
+    const store = new MemoryInventoryStore(5);
+    const manager = new InventoryReservationManager(store, () => 10_000);
+    const request = {
+      merchantId: 1,
+      checkoutId: 'checkout-session-repeat-0001',
+      items: [{ sku: 'sku-1', quantity: 2 }],
+    };
+
+    const first = await manager.reserve(request);
+    const second = await manager.reserve(request);
+
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(true);
+    if (!first.ok || !second.ok) return;
+
+    expect(second).toEqual(first);
+    expect(first.available).toEqual({ 'sku-1': 3 });
+    expect(second.available).toEqual({ 'sku-1': 3 });
+    expect(store.reservations.size).toBe(1);
+    expect((await manager.stockLevels(1))[0].available).toBe(3);
+  });
 });
