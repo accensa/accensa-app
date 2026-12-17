@@ -42,6 +42,23 @@ describe('Structured logger redaction', () => {
     expect(result.message).toBe('Failed to connect to [REDACTED] inside string');
   });
 
+  test('redacts WEBHOOK_URL when it appears in a message string (#926)', () => {
+    process.env.WEBHOOK_URL = 'https://hooks.example.com/wh/secret-token';
+
+    const result = redact({
+      message: 'POST https://hooks.example.com/wh/secret-token failed',
+    }) as Record<string, string>;
+
+    expect(result.message.includes('secret-token')).toBe(false);
+    expect(result.message).toContain('[REDACTED]');
+  });
+
+  test('skips an unset sensitive variable without error (#926)', () => {
+    delete process.env.WEBHOOK_URL;
+    expect(() => redact('plain message')).not.toThrow();
+    expect(redact('plain message')).toBe('plain message');
+  });
+
   test('logger outputs valid JSON', () => {
     const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
