@@ -108,9 +108,7 @@ test.describe('dispute flow', () => {
   // (`/api/disputes/<id>/evidence`) never existed (issue #510). Re-enabling
   // means restoring that API first; the body below documents the intended
   // interaction until then.
-  test('attaches evidence to a dispute and the UI shows the uploaded state', async ({
-    page,
-  }) => {
+  test('attaches evidence to a dispute and the UI shows the uploaded state', async ({ page }) => {
     await page.route('**/api/disputes/**/evidence', (route) =>
       route.fulfill({
         status: 200,
