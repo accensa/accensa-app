@@ -173,6 +173,8 @@ describe('formatSavings', () => {
 
   it('pins zero, negative and unparseable formatting', () => {
     expect(formatSavings('0')).toBe('$0.00');
+    expect(formatSavings('-0.0000001')).toBe('$0.00');
+    expect(formatSavings('-0.01')).toBe('-$0.01');
     expect(formatSavings('-1.00')).toBe('-$1.00');
     expect(formatSavings('abc')).toBe('$0.00');
   });
