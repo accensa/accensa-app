@@ -10,8 +10,14 @@
  *
  *   const history = await getSyncHistory(client, merchantId, {
  *     limit: 20,
- *     cursor: 'ledger:12345',
+ *     cursor: 'ledger:12345:id:67',
  *   });
+ *
+ * Cursor format:
+ *   `ledger:<ledger>:id:<id>` where `<ledger>` is a non-negative integer and
+ *   `<id>` is a positive integer row id from `sync_events`. Both values are
+ *   carried so pagination defines a total order (`ORDER BY ledger DESC, id DESC`)
+ *   even when multiple sync runs record the same ledger.
  */
 
 import type { PostgresClient } from './db';
@@ -29,20 +35,32 @@ export interface SyncHistoryPage {
   totalCount: number;
 }
 
-/**
- * Parse a sync history cursor into a ledger number.
- */
-function parseCursor(cursor: string | null): number | null {
-  if (!cursor) return null;
-  const match = cursor.match(/^ledger:(\d+)$/);
-  return match ? parseInt(match[1], 10) : null;
+export interface SyncHistoryCursor {
+  ledger: number;
+  id: number;
 }
 
 /**
- * Create a cursor from a ledger number.
+ * Parse and validate a composite sync history cursor (`ledger:<ledger>:id:<id>`).
+ * Returns null if the cursor is absent, malformed, or out of safe integer range.
  */
-function createCursor(ledger: number): string {
-  return `ledger:${ledger}`;
+function parseCursor(cursor: string | null): SyncHistoryCursor | null {
+  if (!cursor) return null;
+  const match = cursor.match(/^ledger:(\d+):id:(\d+)$/);
+  if (!match) return null;
+  const ledger = Number(match[1]);
+  const id = Number(match[2]);
+  if (!Number.isSafeInteger(ledger) || !Number.isSafeInteger(id) || id < 1) {
+    return null;
+  }
+  return { ledger, id };
+}
+
+/**
+ * Create a composite cursor (`ledger:<ledger>:id:<id>`) from a row's ledger and id.
+ */
+function createCursor(ledger: number, id: number): string {
+  return `ledger:${ledger}:id:${id}`;
 }
 
 /**
@@ -57,7 +75,7 @@ export async function getSyncHistory(
   opts: { limit?: number; cursor?: string } = {},
 ): Promise<SyncHistoryPage> {
   const limit = Math.min(opts.limit ?? 20, 100);
-  const afterLedger = parseCursor(opts.cursor ?? null);
+  const afterCursor = parseCursor(opts.cursor ?? null);
 
   // Ensure the sync_events table exists
   await client.query(`
@@ -80,23 +98,24 @@ export async function getSyncHistory(
   );
   const totalCount = parseInt(countResult.rows[0]?.total ?? '0', 10);
 
-  // Get page of entries
+  // Get page of entries in deterministic newest-first total order (ledger DESC, id DESC)
   let query = `
-    SELECT ledger, synced_at, payments_inserted, duration_ms
+    SELECT id, ledger, synced_at, payments_inserted, duration_ms
     FROM sync_events
     WHERE merchant_id = $1
   `;
   const params: (string | number)[] = [merchantId];
 
-  if (afterLedger !== null) {
-    query += ` AND ledger < $${params.length + 1}`;
-    params.push(afterLedger);
+  if (afterCursor !== null) {
+    query += ` AND (ledger, id) < ($${params.length + 1}, $${params.length + 2})`;
+    params.push(afterCursor.ledger, afterCursor.id);
   }
 
-  query += ` ORDER BY ledger DESC LIMIT $${params.length + 1}`;
+  query += ` ORDER BY ledger DESC, id DESC LIMIT $${params.length + 1}`;
   params.push(limit + 1); // Fetch one extra to detect next page
 
   const result = await client.query<{
+    id: number;
     ledger: number;
     synced_at: Date;
     payments_inserted: number;
@@ -105,15 +124,16 @@ export async function getSyncHistory(
 
   const rows = result.rows;
   const hasMore = rows.length > limit;
-  const entries = (hasMore ? rows.slice(0, limit) : rows).map((row) => ({
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const entries = pageRows.map((row) => ({
     ledger: row.ledger,
     syncedAt: row.synced_at instanceof Date ? row.synced_at.toISOString() : String(row.synced_at),
     paymentsInserted: row.payments_inserted,
     durationMs: row.duration_ms,
   }));
 
-  const nextCursor =
-    hasMore && entries.length > 0 ? createCursor(entries[entries.length - 1].ledger) : null;
+  const lastRow = pageRows[pageRows.length - 1];
+  const nextCursor = hasMore && lastRow ? createCursor(lastRow.ledger, lastRow.id) : null;
 
   return { entries, nextCursor, totalCount };
 }
