@@ -7,6 +7,7 @@ import {
   formatDiscordNotification,
   formatTelegramNotification,
   isValidDiscordWebhookUrl,
+  saveChatNotifierConfig,
   type ChatNotificationPayload,
 } from './chatNotifier';
 
@@ -143,5 +144,52 @@ describe('chat notifications', () => {
     expect(outcome).toEqual({ attempted: 1, delivered: 1, failed: 0, retried: 0 });
     expect(fetchImpl).toHaveBeenCalledOnce();
     expect(statements.some((sql) => sql.includes("status = 'delivered'"))).toBe(true);
+  });
+
+  it('validates Discord webhook URLs at save time and still allows clearing with null or empty string', async () => {
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes('SELECT telegram_bot_token')) {
+        return {
+          rows: [
+            {
+              telegram_bot_token: null,
+              telegram_chat_id: null,
+              discord_webhook_url: 'https://discord.com/api/webhooks/111/existing-token',
+              event_filter: 'all',
+            },
+          ],
+        };
+      }
+      return { rowCount: 1, rows: [] };
+    });
+    const client = { query } as never;
+
+    await expect(
+      saveChatNotifierConfig(client, 9, {
+        discordWebhookUrl: 'https://discord.gg/accensa-invite',
+      }),
+    ).rejects.toThrow('Discord webhook URL must be an official Discord HTTPS webhook');
+
+    await expect(
+      saveChatNotifierConfig(client, 9, {
+        discordWebhookUrl: 'https://discord.com.evil.example/api/webhooks/123/secret-token',
+      }),
+    ).rejects.toThrow('Discord webhook URL must be an official Discord HTTPS webhook');
+
+    expect(query).not.toHaveBeenCalled();
+
+    const validUrl = 'https://discord.com/api/webhooks/123456789/valid-secret_token';
+    const saved = await saveChatNotifierConfig(client, 9, { discordWebhookUrl: validUrl });
+    expect(saved.discordWebhookUrl).toBe(validUrl);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO merchant_chat_notifiers'),
+      [9, null, null, validUrl, 'all'],
+    );
+
+    const clearedWithEmpty = await saveChatNotifierConfig(client, 9, { discordWebhookUrl: '' });
+    expect(clearedWithEmpty.discordWebhookUrl).toBeNull();
+
+    const clearedWithNull = await saveChatNotifierConfig(client, 9, { discordWebhookUrl: null });
+    expect(clearedWithNull.discordWebhookUrl).toBeNull();
   });
 });
