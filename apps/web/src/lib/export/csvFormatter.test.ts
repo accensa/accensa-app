@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCsvStream, formatCsvRow } from './csvFormatter';
-import { CSV_BOM, type CsvPayment } from '../payments-csv';
+import { CSV_BOM, paymentsToCsv, type CsvPayment } from '../payments-csv';
 
 const HEADER_ROW =
   'Transaction Hash,Timestamp,Amount,Asset,Asset Identifier,Payer,Route,Method,Ledger,Refunded\r\n';
@@ -98,6 +98,13 @@ describe('createCsvStream', () => {
     const output = await readAll(createCsvStream(chunksOf()));
 
     expect(output).toBe(CSV_BOM + HEADER_ROW);
+  });
+
+  it('streams the same bytes paymentsToCsv writes for the same rows', async () => {
+    const rows = [payment({ ts: '=1+1' }), payment({ tx_hash: 'hash-2', ledger: null })];
+    const streamed = await readAll(createCsvStream(chunksOf(rows)));
+
+    expect(streamed).toBe(CSV_BOM + paymentsToCsv(rows));
   });
 
   it('streams every row and calls onClose once when the generator is exhausted', async () => {

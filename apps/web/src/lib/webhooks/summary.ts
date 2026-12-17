@@ -82,27 +82,31 @@ export async function webhookSummary(client: Client, merchantId: number): Promis
         updatedAt:
           row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at),
       })),
-      recentDeliveries: deliveries.map((row) => ({
-        id: Number(row.id),
-        paymentTxHash: row.payment_tx_hash,
-        payload: row.payload,
-        status: row.status,
-        attempts: row.attempts,
-        lastStatusCode: row.last_status_code,
-        lastError: row.last_error,
-        createdAt:
-          row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
-        updatedAt:
-          row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at),
-        attemptHistory: row.attempt_history.map((attempt) => ({
-          ...attempt,
-          durationMs: Number(attempt.durationMs),
+      // The same rows fetchRecentFailures returns ('failed', 'dead_letter'), so
+      // a failure is listed once: in recentFailed, not in both tables.
+      recentDeliveries: deliveries
+        .filter((row) => row.status !== 'failed' && row.status !== 'dead_letter')
+        .map((row) => ({
+          id: Number(row.id),
+          paymentTxHash: row.payment_tx_hash,
+          payload: row.payload,
+          status: row.status,
+          attempts: row.attempts,
+          lastStatusCode: row.last_status_code,
+          lastError: row.last_error,
           createdAt:
-            attempt.createdAt instanceof Date
-              ? attempt.createdAt.toISOString()
-              : String(attempt.createdAt),
+            row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+          updatedAt:
+            row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at),
+          attemptHistory: row.attempt_history.map((attempt) => ({
+            ...attempt,
+            durationMs: Number(attempt.durationMs),
+            createdAt:
+              attempt.createdAt instanceof Date
+                ? attempt.createdAt.toISOString()
+                : String(attempt.createdAt),
+          })),
         })),
-      })),
     };
   } catch (e) {
     logger.error('Failed to retrieve webhook summary', {
