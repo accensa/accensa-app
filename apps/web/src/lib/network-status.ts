@@ -49,12 +49,37 @@ export function classifyFailure(error: unknown, online: boolean): FailureKind {
 /** What we say when the browser has no connection. Shared with the banner. */
 export const OFFLINE_MESSAGE = 'No internet connection. Data shown may be out of date.';
 
+/** Generic sentence shown when a server failure carries an unapproved or internal message. */
+export const GENERIC_SERVER_FAILURE_MESSAGE = 'The request failed for an unknown reason.';
+
+/**
+ * User-facing server error messages/codes that are safe to surface directly.
+ *
+ * Any server error message not in this allow list (such as database errors,
+ * SQL relation names, stack fragments, or internal route details) is replaced
+ * with `GENERIC_SERVER_FAILURE_MESSAGE` so backend internals are never leaked.
+ */
+export const ALLOWED_SERVER_ERROR_MESSAGES: ReadonlyMap<string, string> = new Map([
+  ['unauthorized', 'Unauthorized'],
+  ['forbidden', 'Forbidden'],
+  ['not found', 'Not found'],
+  ['too many requests', 'Too many requests'],
+  ['invalid request', 'Invalid request'],
+  ['invalid json body', 'Invalid JSON body'],
+  ['invalid_cursor', 'invalid_cursor'],
+  ['merchant address not configured', 'merchant address not configured'],
+  ['payment not found', 'Payment not found'],
+  ['session expired', 'Session expired'],
+  ['request timed out', 'Request timed out'],
+  ['service temporarily unavailable', 'Service temporarily unavailable'],
+]);
+
 /**
  * A sentence for the user, given a rejected request.
  *
- * The raw error text is only surfaced for server failures, where it came from
- * our own API and describes something real. Transport rejections carry engine
- * specific strings ("Load failed") that tell a merchant nothing.
+ * Transport rejections carry engine-specific strings ("Load failed") that tell
+ * a merchant nothing, and raw server errors can leak internal database or route
+ * details — so only explicitly allow-listed server messages are surfaced.
  */
 export function describeFailure(error: unknown, online: boolean): string {
   switch (classifyFailure(error, online)) {
@@ -63,8 +88,9 @@ export function describeFailure(error: unknown, online: boolean): string {
     case 'unreachable':
       return 'Could not reach the Accensa API. It may be down, or the Stellar RPC behind it is not responding.';
     case 'server': {
-      const message = error instanceof Error ? error.message.trim() : '';
-      return message || 'The request failed for an unknown reason.';
+      const raw = error instanceof Error ? error.message.trim() : '';
+      if (!raw) return GENERIC_SERVER_FAILURE_MESSAGE;
+      return ALLOWED_SERVER_ERROR_MESSAGES.get(raw.toLowerCase()) ?? GENERIC_SERVER_FAILURE_MESSAGE;
     }
   }
 }
