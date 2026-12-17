@@ -148,18 +148,35 @@ describe('createCsvStream', () => {
     expect(output).not.toContain('# EXPORT ROW CAP REACHED');
   });
 
-  it('writes an error row and closes when the generator throws', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('errors the stream with a generic message instead of writing an error row when the generator throws', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const onClose = vi.fn();
     async function* failing(): AsyncGenerator<CsvPayment[]> {
       yield [payment({ tx_hash: 'hash-a' })];
-      throw new Error('indexer unavailable');
+      throw new Error('indexer unavailable: secret db host');
     }
 
-    const output = await readAll(createCsvStream(failing(), { onClose }));
+    const reader = createCsvStream(failing(), { onClose }).getReader();
+    const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+    let emitted = '';
+    let caughtError: unknown;
 
-    expect(output).toContain('hash-a');
-    expect(output.endsWith('# EXPORT ERROR,The export could not be completed\r\n')).toBe(true);
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value) emitted += decoder.decode(value, { stream: true });
+      }
+    } catch (error) {
+      caughtError = error;
+    }
+
+    expect(caughtError).toBeInstanceOf(Error);
+    expect((caughtError as Error).message).toBe('CSV export stream failed');
+    expect((caughtError as Error).message).not.toContain('indexer unavailable');
+    expect(emitted).toContain('hash-a');
+    expect(emitted).not.toContain('# EXPORT ERROR');
+    expect(errorSpy).toHaveBeenCalledOnce();
     expect(onClose).toHaveBeenCalledOnce();
   });
 

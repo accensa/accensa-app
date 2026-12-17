@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   acceptsChatEvent,
   dispatchChatNotification,
@@ -19,11 +19,63 @@ const payload: ChatNotificationPayload = {
 };
 
 describe('chat notifications', () => {
+  const originalNetwork = process.env.NEXT_PUBLIC_STELLAR_NETWORK;
+
+  afterEach(() => {
+    if (originalNetwork === undefined) {
+      delete process.env.NEXT_PUBLIC_STELLAR_NETWORK;
+    } else {
+      process.env.NEXT_PUBLIC_STELLAR_NETWORK = originalNetwork;
+    }
+    vi.restoreAllMocks();
+  });
+
   it('formats escaped Telegram HTML with amount, customer, and explorer link', () => {
+    process.env.NEXT_PUBLIC_STELLAR_NETWORK = 'testnet';
     const message = formatTelegramNotification(payload);
     expect(message.text).toContain('12.50 USDC');
     expect(message.text).toContain('GABC&lt;unsafe&gt;&amp;');
     expect(message.text).toContain(`https://stellar.expert/explorer/testnet/tx/${'a'.repeat(64)}`);
+  });
+
+  it('builds fallback explorer links for mainnet, testnet, missing, and unknown networks', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    process.env.NEXT_PUBLIC_STELLAR_NETWORK = 'mainnet';
+    expect(formatTelegramNotification(payload).text).toContain(
+      `https://stellar.expert/explorer/public/tx/${'a'.repeat(64)}`,
+    );
+    expect(formatDiscordNotification(payload).embeds[0].url).toBe(
+      `https://stellar.expert/explorer/public/tx/${'a'.repeat(64)}`,
+    );
+
+    process.env.NEXT_PUBLIC_STELLAR_NETWORK = 'testnet';
+    expect(formatTelegramNotification(payload).text).toContain(
+      `https://stellar.expert/explorer/testnet/tx/${'a'.repeat(64)}`,
+    );
+
+    delete process.env.NEXT_PUBLIC_STELLAR_NETWORK;
+    expect(formatTelegramNotification(payload).text).toContain(
+      `https://stellar.expert/explorer/testnet/tx/${'a'.repeat(64)}`,
+    );
+
+    process.env.NEXT_PUBLIC_STELLAR_NETWORK = 'futurenet';
+    expect(formatTelegramNotification(payload).text).toContain(
+      `https://stellar.expert/explorer/testnet/tx/${'a'.repeat(64)}`,
+    );
+  });
+
+  it('keeps strict validation on caller-supplied explorerUrl', () => {
+    process.env.NEXT_PUBLIC_STELLAR_NETWORK = 'mainnet';
+    const validMainnetUrl = `https://stellar.expert/explorer/public/tx/${'b'.repeat(64)}`;
+    expect(
+      formatDiscordNotification({ ...payload, explorerUrl: validMainnetUrl }).embeds[0].url,
+    ).toBe(validMainnetUrl);
+
+    const invalidUrl = 'https://evil.example/tx/123';
+    expect(formatDiscordNotification({ ...payload, explorerUrl: invalidUrl }).embeds[0].url).toBe(
+      `https://stellar.expert/explorer/public/tx/${'a'.repeat(64)}`,
+    );
   });
 
   it('formats a Discord embed without including any extra payment data', () => {

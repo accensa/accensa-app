@@ -1,4 +1,5 @@
 import type { Client } from 'pg';
+import { explorerTxUrl, resolveStellarNetwork, type StellarNetwork } from '../explorer';
 
 export type ChatPlatform = 'telegram' | 'discord';
 export type ChatEvent = 'settlement' | 'dispute';
@@ -271,16 +272,26 @@ function escapeHtml(value: string): string {
   });
 }
 
+const DEFAULT_NOTIFICATION_NETWORK: StellarNetwork = 'testnet';
+
+function resolveNotificationNetwork(): StellarNetwork {
+  try {
+    return resolveStellarNetwork(process.env.NEXT_PUBLIC_STELLAR_NETWORK);
+  } catch {
+    return DEFAULT_NOTIFICATION_NETWORK;
+  }
+}
+
 function explorerUrl(payload: ChatNotificationPayload): string {
   if (
     payload.explorerUrl &&
-    /^https:\/\/stellar\.expert\/explorer\/(mainnet|testnet)\/tx\/[a-f0-9]{64}$/i.test(
+    /^https:\/\/stellar\.expert\/explorer\/(mainnet|public|testnet)\/tx\/[a-f0-9]{64}$/i.test(
       payload.explorerUrl,
     )
   ) {
     return payload.explorerUrl;
   }
-  return `https://stellar.expert/explorer/testnet/tx/${encodeURIComponent(payload.txHash)}`;
+  return explorerTxUrl(encodeURIComponent(payload.txHash), resolveNotificationNetwork());
 }
 
 export function formatTelegramNotification(payload: ChatNotificationPayload) {

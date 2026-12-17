@@ -28,10 +28,30 @@ describe('taxService', () => {
       expect(lookupUSStateByPostalCode('03101')).toBe('NH');
     });
 
-    it('returns null for invalid or non-numeric postal codes', () => {
+    it('returns null for invalid, four-digit, or non-numeric postal codes', () => {
       expect(lookupUSStateByPostalCode('ABCDE')).toBeNull();
       expect(lookupUSStateByPostalCode('')).toBeNull();
+      expect(lookupUSStateByPostalCode('3101')).toBeNull();
+      expect(lookupUSStateByPostalCode('0310A')).toBeNull();
+      expect(lookupUSStateByPostalCode('031011')).toBeNull();
     });
+
+    it.each([
+      ['03101', 'NH'],
+      ['03101-1234', 'NH'],
+      ['03000', 'NH'],
+      ['03899', 'NH'],
+      ['02134', null],
+      ['3101', null],
+      ['90210', 'CA'],
+      ['10001', 'NY'],
+      ['ABCDE', null],
+    ] as const)(
+      'resolves postal code %s to %s without stripping leading zeros',
+      (postalCode, expected) => {
+        expect(lookupUSStateByPostalCode(postalCode)).toBe(expected);
+      },
+    );
   });
 
   describe('calculateTax - EU VAT', () => {
