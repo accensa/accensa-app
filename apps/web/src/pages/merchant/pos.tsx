@@ -11,9 +11,14 @@ interface OfflineTransaction {
 
 export const getServerSideProps = forceDynamic;
 
+type PaymentState = 'idle' | 'pending' | 'paid' | 'failed';
+
 export default function POS() {
   const [amount, setAmount] = useState('0');
   const [offlineQueue, setOfflineQueue] = useState<OfflineTransaction[]>([]);
+  const [paymentState, setPaymentState] = useState<PaymentState>('idle');
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [lastSubmittedAmount, setLastSubmittedAmount] = useState<string | null>(null);
   // useSyncExternalStore-backed, so the server render and hydration agree
   // (both assume online) and the real value is read on the client.
   const isOnline = useOnline();
@@ -39,6 +44,32 @@ export default function POS() {
     setAmount('0');
   };
 
+  const submitPayment = (submittedAmount: string) => {
+    setPaymentState('pending');
+    setPaymentError(null);
+    setLastSubmittedAmount(submittedAmount);
+    fetch('/api/pos/payments', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount: submittedAmount }),
+    })
+      .then(async (response) => {
+        if (response.ok) {
+          setPaymentState('paid');
+          return;
+        }
+        const body = (await response.json().catch(() => null)) as { error?: unknown } | null;
+        setPaymentError(
+          typeof body?.error === 'string' && body.error ? body.error : 'Payment failed',
+        );
+        setPaymentState('failed');
+      })
+      .catch(() => {
+        setPaymentError('Payment failed');
+        setPaymentState('failed');
+      });
+  };
+
   const handleSubmit = () => {
     const tx = { amount, date: new Date().toISOString() };
     if (!isOnline) {
@@ -46,6 +77,7 @@ export default function POS() {
       alert('You are offline. Transaction queued.');
     } else {
       alert(`Processing payment for $${(parseInt(amount) / 100).toFixed(2)}`);
+      submitPayment(amount);
     }
     setAmount('0');
   };
@@ -73,6 +105,31 @@ export default function POS() {
         <div className="text-5xl font-mono font-bold mb-8 tracking-tighter">${displayAmount}</div>
 
         <Keypad onInput={handleInput} onClear={handleClear} onSubmit={handleSubmit} />
+
+        {paymentState === 'pending' && (
+          <p className="mt-4 text-sm text-gray-600" role="status">
+            Payment pending…
+          </p>
+        )}
+        {paymentState === 'paid' && (
+          <p className="mt-4 text-sm text-green-700" role="status">
+            Payment complete
+          </p>
+        )}
+        {paymentState === 'failed' && (
+          <div className="mt-4 space-y-2 text-center" role="alert">
+            <p className="text-sm text-red-600">{paymentError ?? 'Payment failed'}</p>
+            <button
+              type="button"
+              onClick={() => {
+                if (lastSubmittedAmount) submitPayment(lastSubmittedAmount);
+              }}
+              className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+            >
+              Retry
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

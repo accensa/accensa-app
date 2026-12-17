@@ -22,5 +22,12 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET(request: Request) {
   const role: Role = roleFromRequest(request);
-  return NextResponse.json({ role });
+  // The proxy forwards the signed-in merchant (active store first, then the
+  // org address) only after it verifies the session cookie. Echo it so client
+  // pages can scope SDK calls to the real merchant instead of a placeholder.
+  const merchantId =
+    request.headers.get('x-accensa-merchant') ||
+    request.headers.get('x-accensa-org-merchant') ||
+    null;
+  return NextResponse.json(merchantId ? { role, merchantId } : { role });
 }

@@ -6,7 +6,7 @@ import { mintSessionCookie } from '../helpers/auth';
  * Functional e2e spec for the merchant dispute flow
  * (`src/pages/merchant/disputes/index.tsx` and `[id].tsx`).
  *
- * Three gaps between the issue's description and main are recorded as
+ * Two gaps between the issue's description and main are recorded as
  * skipped with the reason rather than faked:
  *
  * - `index.tsx` hardcodes `const pendingDisputes: PendingDispute[] = []`, so
@@ -17,8 +17,8 @@ import { mintSessionCookie } from '../helpers/auth';
  *   component and its page wiring because it posted to
  *   `/api/disputes/<id>/evidence`, an API route that does not exist (issue
  *   #510). The evidence-upload test below is skipped for that reason.
- * - `DisputeChat` exists (`apps/web/components/disputes/DisputeChat.tsx`) but
- *   is not rendered by any page, so there is no message input to post from.
+ * - The detail page now renders `DisputeChat`, so the merchant message flow is
+ *   exercised against the app's own messages route and stream.
  *
  * Accessibility note (recorded while `EvidenceUpload` still existed): its
  * `<input type="file">` was `sr-only` with no label or `aria-label`, which is
@@ -59,7 +59,7 @@ async function stubDisputeChat(page: Page) {
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ salt: '', messages: [] }),
+      body: JSON.stringify({ salt: 'c2FsdC1zYWx0', messages: [] }),
     });
   });
   await page.route('**/api/disputes/**/messages/stream', (route) =>
@@ -152,9 +152,25 @@ test.describe('dispute flow', () => {
     }
   });
 
-  // src/pages/merchant/disputes/[id].tsx renders neither EvidenceUpload nor
-  // DisputeChat, and no page renders DisputeChat, so there is no message field
-  // or send button to post from. The chat backend exists but has no UI wired
-  // to these pages.
-  test.skip('posts a merchant message and clears the input', async () => {});
+  test('posts a merchant message and clears the input', async ({ page }) => {
+    await openDisputes(page);
+    const message = `Merchant reply ${Date.now()}`;
+
+    await page.goto('/merchant/disputes/DSP-MSG-905');
+    const input = page.getByLabel('Message');
+    await expect(input).toBeVisible();
+    await expect(page.getByTestId('dispute-chat-status')).toHaveText('Live');
+
+    await input.fill(message);
+    const responsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        response.url().includes('/api/disputes/DSP-MSG-905/messages'),
+    );
+    await page.getByRole('button', { name: 'Send message' }).click();
+
+    expect((await responsePromise).status()).toBe(201);
+    await expect(page.getByText(message, { exact: true })).toHaveCount(1);
+    await expect(input).toHaveValue('');
+  });
 });

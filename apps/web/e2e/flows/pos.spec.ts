@@ -18,6 +18,16 @@ import { mintSessionCookie } from '../helpers/auth';
  * exist — rather than by a label the page does not provide.
  */
 
+async function stubPaymentFailure(page: Page, message: string) {
+  await page.route('**/api/pos/payments', (route) =>
+    route.fulfill({
+      status: 402,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: message }),
+    }),
+  );
+}
+
 async function openTerminal(page: Page) {
   const cookie = await mintSessionCookie();
   await page.context().addCookies([
@@ -75,5 +85,19 @@ test.describe('POS terminal', () => {
   // failed state. Both cases below are skipped with the reason instead of
   // being asserted against behaviour that does not exist.
   test.skip('shows the paid state returned by the stubbed payment API', async () => {});
-  test.skip('shows the failed state returned by the stubbed payment API', async () => {});
+  test('shows the failed state returned by the stubbed payment API', async ({ page }) => {
+    await stubPaymentFailure(page, 'Payment declined');
+    await openTerminal(page);
+    await page.goto('/merchant/pos');
+    await expect(page.getByText('Total Amount')).toBeVisible();
+
+    await page.getByRole('button', { name: '2' }).click();
+    await page.getByRole('button', { name: '0' }).click();
+    await page.getByRole('button', { name: 'Pay' }).click();
+
+    await expect(page.getByRole('alert')).toContainText('Payment declined');
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+    await expect(page.getByText('Payment pending…')).toHaveCount(0);
+    await expect(page.getByText('Payment complete')).toHaveCount(0);
+  });
 });
