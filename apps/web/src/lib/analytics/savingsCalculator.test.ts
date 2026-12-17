@@ -144,6 +144,56 @@ describe('summarizeSavings', () => {
     expect(summary.totalSavings).toBe('0.0000000');
     expect(summary.monthSavings).toBe('0.0000000');
   });
+
+  it('excludes future-dated transactions from month totals while keeping all-time totals intact', () => {
+    const summary = summarizeSavings(
+      [
+        tx('1', '2026-09-15T10:00:00.000Z'), // current month
+        tx('100', '2026-10-01T00:00:00.000Z'), // exact start of next month (excluded)
+        tx('5000', '2027-09-15T10:00:00.000Z'), // next year (excluded)
+      ],
+      { now },
+    );
+
+    expect(summary.transactionCount).toBe(3);
+    expect(summary.monthTransactionCount).toBe(1);
+    expect(summary.monthSavings).toBe('0.3289900');
+    expect(summary.monthTraditionalTotal).toBe('0.3290000');
+    expect(summary.monthActualTotal).toBe('0.0000100');
+    // All-time totals still include all three transactions: 0.32899 + 3.19999 + 145.29999 = 148.82897
+    expect(summary.totalSavings).toBe('148.8289700');
+  });
+
+  it('includes the last millisecond of the month and excludes the first millisecond of next month', () => {
+    const summary = summarizeSavings(
+      [
+        tx('10', '2026-09-30T23:59:59.999Z'), // last ms of September (included)
+        tx('10', '2026-10-01T00:00:00.000Z'), // first ms of October (excluded)
+      ],
+      { now },
+    );
+
+    expect(summary.transactionCount).toBe(2);
+    expect(summary.monthTransactionCount).toBe(1);
+    // 10 * 0.029 + 0.30 - 0.00001 = 0.58999
+    expect(summary.monthSavings).toBe('0.5899900');
+    expect(summary.totalSavings).toBe('1.1799800');
+  });
+
+  it('bounds December cleanly across the UTC year boundary', () => {
+    const decNow = Date.UTC(2026, 11, 15, 0, 0, 0); // 2026-12-15T00:00:00Z
+    const summary = summarizeSavings(
+      [
+        tx('10', '2026-12-31T23:59:59.999Z'), // last ms of December (included)
+        tx('10', '2027-01-01T00:00:00.000Z'), // first ms of January next year (excluded)
+      ],
+      { now: decNow },
+    );
+
+    expect(summary.monthTransactionCount).toBe(1);
+    expect(summary.monthSavings).toBe('0.5899900');
+    expect(summary.totalSavings).toBe('1.1799800');
+  });
 });
 
 describe('savingsMilestone', () => {
