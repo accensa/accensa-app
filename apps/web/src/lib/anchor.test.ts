@@ -23,6 +23,11 @@ describe('unixSeconds', () => {
     expect(unixSeconds('1970-01-01T00:00:01.000Z')).toBe(1);
     expect(unixSeconds('1970-01-01T00:00:01.900Z')).toBe(1);
   });
+
+  it('pins the second-precision and unparseable cases', () => {
+    expect(unixSeconds('1970-01-01T00:00:01Z')).toBe(1);
+    expect(() => unixSeconds('nope')).toThrow('unparseable timestamp: nope');
+  });
 });
 
 describe('selectionHashOf', () => {
@@ -31,6 +36,12 @@ describe('selectionHashOf', () => {
     const b = tx(2);
     expect(selectionHashOf([a, b])).toBe(selectionHashOf([a, b]));
     expect(selectionHashOf([a, b])).not.toBe(selectionHashOf([b, a]));
+  });
+
+  it('pins the hash for two entries', () => {
+    expect(selectionHashOf(['a', 'b'])).toBe(
+      '7e18f737311b2dc3b2f269dd78396b0351f14fb66efa879f768cb23181883c78',
+    );
   });
 });
 
