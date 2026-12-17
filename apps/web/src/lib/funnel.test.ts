@@ -105,6 +105,23 @@ describe('aggregateFunnel', () => {
     const events = [...session('in', 1, { ts: 100 }), ...session('edge', 1, { ts: 200 })];
     expect(aggregateFunnel(events, { range: { from: 100, to: 200 } }).steps[0].count).toBe(1);
   });
+
+  it('matches wallet filters case-insensitively without mutating event wallets', () => {
+    const mixedCaseAddress = 'GaBcDeFgHiJkLmNoPqRsTuVwXyZ234567';
+    const events = [
+      ...session('s1', 4, { wallet: mixedCaseAddress }),
+      ...session('s2', 2, { wallet: mixedCaseAddress.toLowerCase() }),
+      ...session('s3', 1, { wallet: 'GOTHERWALLET234567' }),
+    ];
+
+    const upperFilter = aggregateFunnel(events, { wallet: mixedCaseAddress.toUpperCase() });
+    const lowerFilter = aggregateFunnel(events, { wallet: mixedCaseAddress.toLowerCase() });
+
+    expect(upperFilter.steps.map((s) => s.count)).toEqual([2, 2, 1, 1]);
+    expect(lowerFilter.steps.map((s) => s.count)).toEqual([2, 2, 1, 1]);
+    // Original stored event wallet is not upper-cased or mutated.
+    expect(events[0].wallet).toBe(mixedCaseAddress);
+  });
 });
 
 describe('segmentFunnel', () => {
@@ -134,6 +151,21 @@ describe('segmentFunnel', () => {
     const total = aggregateFunnel(events).steps[0].count;
     const sum = segmentFunnel(events, 'device').reduce((n, s) => n + s.funnel.steps[0].count, 0);
     expect(sum).toBe(total);
+  });
+
+  it('merges wallet segments that differ only by case under one normalised label', () => {
+    const mixedEvents = [
+      ...session('w1', 4, { wallet: 'GABC1234' }),
+      ...session('w2', 2, { wallet: 'gabc1234' }),
+      ...session('w3', 1, { wallet: 'GaBc1234' }),
+      ...session('w4', 4, { wallet: 'GXYZ9999' }),
+    ];
+
+    const segs = segmentFunnel(mixedEvents, 'wallet');
+    expect(segs.map((s) => [s.label, s.funnel.steps[0].count])).toEqual([
+      ['gabc1234', 3],
+      ['gxyz9999', 1],
+    ]);
   });
 });
 

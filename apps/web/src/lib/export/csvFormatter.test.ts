@@ -148,6 +148,81 @@ describe('createCsvStream', () => {
     expect(output).not.toContain('# EXPORT ROW CAP REACHED');
   });
 
+  it('cuts a single chunk larger than the cap at the exact cap and returns the generator', async () => {
+    let returned = false;
+    async function* oversizedChunk(): AsyncGenerator<CsvPayment[]> {
+      try {
+        yield [
+          payment({ tx_hash: 'hash-1' }),
+          payment({ tx_hash: 'hash-2' }),
+          payment({ tx_hash: 'hash-3' }),
+          payment({ tx_hash: 'hash-4' }),
+          payment({ tx_hash: 'hash-5' }),
+        ];
+        yield [payment({ tx_hash: 'hash-6' })];
+      } finally {
+        returned = true;
+      }
+    }
+    const onClose = vi.fn();
+
+    const output = await readAll(createCsvStream(oversizedChunk(), { rowCap: 2, onClose }));
+
+    expect(output).toBe(
+      CSV_BOM +
+        HEADER_ROW +
+        formatCsvRow(payment({ tx_hash: 'hash-1' })) +
+        '\r\n' +
+        formatCsvRow(payment({ tx_hash: 'hash-2' })) +
+        '\r\n' +
+        '# EXPORT ROW CAP REACHED,2\r\n',
+    );
+    expect(returned).toBe(true);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('cuts mid-chunk across multiple chunks when the cap is reached', async () => {
+    let returned = false;
+    async function* multiChunk(): AsyncGenerator<CsvPayment[]> {
+      try {
+        yield [payment({ tx_hash: 'hash-1' }), payment({ tx_hash: 'hash-2' })];
+        yield [
+          payment({ tx_hash: 'hash-3' }),
+          payment({ tx_hash: 'hash-4' }),
+          payment({ tx_hash: 'hash-5' }),
+        ];
+      } finally {
+        returned = true;
+      }
+    }
+
+    const output = await readAll(createCsvStream(multiChunk(), { rowCap: 3 }));
+    const lines = output.slice(CSV_BOM.length).trimEnd().split('\r\n');
+
+    // 1 header + 3 data rows + 1 cap marker
+    expect(lines).toHaveLength(5);
+    expect(output).toContain('hash-3');
+    expect(output).not.toContain('hash-4');
+    expect(output.endsWith('# EXPORT ROW CAP REACHED,3\r\n')).toBe(true);
+    expect(returned).toBe(true);
+  });
+
+  it('emits zero data rows and returns the generator when rowCap is 0', async () => {
+    let returned = false;
+    async function* singleChunk(): AsyncGenerator<CsvPayment[]> {
+      try {
+        yield [payment({ tx_hash: 'hash-1' })];
+      } finally {
+        returned = true;
+      }
+    }
+
+    const output = await readAll(createCsvStream(singleChunk(), { rowCap: 0 }));
+
+    expect(output).toBe(CSV_BOM + HEADER_ROW + '# EXPORT ROW CAP REACHED,0\r\n');
+    expect(returned).toBe(true);
+  });
+
   it('errors the stream with a generic message instead of writing an error row when the generator throws', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const onClose = vi.fn();
