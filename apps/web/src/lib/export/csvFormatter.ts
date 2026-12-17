@@ -62,10 +62,17 @@ export function createCsvStream(
           controller.close();
           finish();
         } else {
-          // Process chunks
+          // Process chunks, stopping immediately at the row cap so the marker
+          // follows the capped data rows rather than writing past the limit.
           for (const payment of value) {
+            if (options.rowCap !== undefined && rowsWritten >= options.rowCap) {
+              break;
+            }
             controller.enqueue(encoder.encode(formatCsvRow(payment) + '\r\n'));
             rowsWritten += 1;
+            if (options.rowCap !== undefined && rowsWritten >= options.rowCap) {
+              break;
+            }
           }
           if (options.rowCap !== undefined && rowsWritten >= options.rowCap) {
             controller.enqueue(
