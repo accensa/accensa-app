@@ -26,7 +26,7 @@ vi.mock('@react-email/components', () => ({
 import { ReceiptEmail, ReceiptEmailProps } from './ReceiptEmail';
 
 const BASE_PROPS: ReceiptEmailProps = {
-  txHash: 'abc123',
+  txHash: 'abc123'.padEnd(64, '0'),
   merchantName: 'Test Merchant',
   amount: '10.00 USDC',
   date: '2026-03-04T23:20:00.000Z',
