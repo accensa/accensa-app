@@ -40,6 +40,12 @@ describe('traditionalProcessingFee', () => {
     expect(() => traditionalProcessingFee('1', { percent: 'abc', fixed: '0.30' })).toThrow();
     expect(() => traditionalProcessingFee('1', { percent: '0.029', fixed: '-1' })).toThrow();
   });
+
+  it('pins the invalid amount error message', () => {
+    expect(() => traditionalProcessingFee('abc')).toThrow(
+      "SavingsCalculator: invalid amount 'abc'",
+    );
+  });
 });
 
 describe('accensaProcessingFee', () => {
@@ -57,6 +63,12 @@ describe('accensaProcessingFee', () => {
     expect(() => accensaProcessingFee('1', { protocolFee: 'x' })).toThrow();
     expect(() => accensaProcessingFee('1', { operations: 0 })).toThrow();
     expect(() => accensaProcessingFee('1', { networkFeeStroops: -1n })).toThrow();
+  });
+
+  it('pins the operations error message', () => {
+    expect(() => accensaProcessingFee('1.00', { operations: 0 })).toThrow(
+      /operations must be a positive integer/,
+    );
   });
 });
 
@@ -78,6 +90,12 @@ describe('netSavingsForTransaction', () => {
   it('floors savings at zero when the benchmark is below the actual fee', () => {
     const savings = netSavingsForTransaction('1', { percent: '0', fixed: '0' });
     expect(savings.netSavings).toBe('0.0000000');
+  });
+
+  it('pins the invalid amount error message', () => {
+    expect(() => netSavingsForTransaction('abc')).toThrow(
+      "SavingsCalculator: invalid amount 'abc'",
+    );
   });
 });
 
@@ -119,6 +137,13 @@ describe('summarizeSavings', () => {
     expect(summary.totalSavings).toBe('0.0000000');
     expect(summary.monthTransactionCount).toBe(0);
   });
+
+  it('pins zeroed totals with now 0', () => {
+    const summary = summarizeSavings([], { now: 0 });
+    expect(summary.transactionCount).toBe(0);
+    expect(summary.totalSavings).toBe('0.0000000');
+    expect(summary.monthSavings).toBe('0.0000000');
+  });
 });
 
 describe('savingsMilestone', () => {
@@ -128,6 +153,10 @@ describe('savingsMilestone', () => {
     expect(savingsMilestone('999.99')).toBe(500);
     expect(savingsMilestone('10000')).toBe(10000);
     expect(savingsMilestone('25000')).toBe(10000);
+  });
+
+  it('returns null below the first milestone', () => {
+    expect(savingsMilestone('0.00')).toBeNull();
   });
 });
 
@@ -140,6 +169,12 @@ describe('formatSavings', () => {
 
   it('falls back to $0.00 for unparseable input', () => {
     expect(formatSavings('nope')).toBe('$0.00');
+  });
+
+  it('pins zero, negative and unparseable formatting', () => {
+    expect(formatSavings('0')).toBe('$0.00');
+    expect(formatSavings('-1.00')).toBe('-$1.00');
+    expect(formatSavings('abc')).toBe('$0.00');
   });
 });
 

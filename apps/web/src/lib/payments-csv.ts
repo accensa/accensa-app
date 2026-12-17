@@ -95,7 +95,7 @@ export function paymentsToCsv(payments: readonly CsvPayment[]): string {
   const rows = payments.map((payment) =>
     toCsvRow([
       neutralizeFormula(payment.tx_hash),
-      payment.ts,
+      neutralizeFormula(payment.ts),
       // Verbatim. No Number, no formatAmount.
       payment.amount,
       assetLabel(payment.asset),

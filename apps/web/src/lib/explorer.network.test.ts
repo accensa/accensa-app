@@ -48,6 +48,28 @@ describe('resolveStellarNetwork when unset', () => {
   });
 });
 
+describe('resolveStellarNetwork warning injection (#931)', () => {
+  it('warns on each independent run when an injected logger and state are passed', () => {
+    const injectedWarn = vi.fn();
+
+    expect(
+      resolveStellarNetwork('', {
+        warn: injectedWarn,
+        state: { warnedAboutUnsetNetwork: false },
+      }),
+    ).toBe('testnet');
+    expect(
+      resolveStellarNetwork('', {
+        warn: injectedWarn,
+        state: { warnedAboutUnsetNetwork: false },
+      }),
+    ).toBe('testnet');
+
+    expect(injectedWarn).toHaveBeenCalledTimes(2);
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
 describe('resolveStellarNetwork with an unknown value', () => {
   it('throws naming the variable and the offending value, without warning', () => {
     let message = '';

@@ -81,6 +81,16 @@ describe('formatAmount', () => {
     expect(formatAmount(huge)).toBe('9,007,199,254,740,993.00');
   });
 
+  it.each([
+    [0, '12.5'],
+    [-3, '12.5'],
+    [2.9, '12.50'],
+    [Number.NaN, '12.5'],
+    [7, '12.5000000'],
+  ])('clamps minDecimals %j without throwing', (minDecimals, expected) => {
+    expect(formatAmount('12.5', minDecimals)).toBe(expected);
+  });
+
   it('returns the input unchanged when unparseable', () => {
     expect(formatAmount('n/a')).toBe('n/a');
   });

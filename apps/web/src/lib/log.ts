@@ -10,13 +10,20 @@
  *   Unrecognised values trigger a one-time console.warn warning and default to 'info'.
  */
 
-const SENSITIVE_KEYS = new Set([
-  'database_url',
-  'cron_secret',
-  'merchant_public_key',
-  'webhook_url',
-  'x-signature',
-]);
+/**
+ * Single source of truth for sensitive keys and the environment variable that
+ * holds each secret value. Object keys are matched case-insensitively; the
+ * values are used for string replacement.
+ */
+const SENSITIVE_KEY_ENV_VARS = {
+  database_url: 'DATABASE_URL',
+  cron_secret: 'CRON_SECRET',
+  merchant_public_key: 'MERCHANT_PUBLIC_KEY',
+  webhook_url: 'WEBHOOK_URL',
+  'x-signature': 'WEBHOOK_SIGNING_KEY',
+} as const;
+
+const SENSITIVE_KEYS = new Set(Object.keys(SENSITIVE_KEY_ENV_VARS));
 
 export const LOG_LEVELS = Object.freeze({
   debug: 10,
@@ -59,11 +66,9 @@ export function redact(obj: unknown): unknown {
 
   if (typeof obj === 'string') {
     // Also redact string values if they look like known sensitive environment variables
-    const secrets = [
-      process.env.DATABASE_URL,
-      process.env.CRON_SECRET,
-      process.env.MERCHANT_PUBLIC_KEY,
-    ].filter(Boolean) as string[];
+    const secrets = Object.values(SENSITIVE_KEY_ENV_VARS)
+      .map((envVar) => process.env[envVar])
+      .filter(Boolean) as string[];
 
     let redactedString = obj;
     for (const secret of secrets) {
