@@ -45,6 +45,9 @@ export function sumAmounts(amounts: string[]): string {
  * pushed through Number and corrupted.
  */
 export function formatAmount(amount: string, minDecimals = 2): string {
+  const clampedMinDecimals = Number.isFinite(minDecimals)
+    ? Math.min(7, Math.max(0, Math.trunc(minDecimals)))
+    : 0;
   const stroops = toStroops(amount);
   if (stroops === null) return amount;
 
@@ -53,7 +56,7 @@ export function formatAmount(amount: string, minDecimals = 2): string {
   const [whole, frac = ''] = (negative ? fixed.slice(1) : fixed).split('.');
 
   let trimmed = frac.replace(/0+$/, '');
-  if (trimmed.length < minDecimals) trimmed = trimmed.padEnd(minDecimals, '0');
+  if (trimmed.length < clampedMinDecimals) trimmed = trimmed.padEnd(clampedMinDecimals, '0');
 
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   return `${negative ? '-' : ''}${grouped}${trimmed ? `.${trimmed}` : ''}`;

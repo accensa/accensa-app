@@ -20,7 +20,6 @@ const EXPLORER_SEGMENT: Record<StellarNetwork, string> = {
 
 export const STELLAR_EXPERT_ORIGIN = 'https://stellar.expert';
 
-let warnedAboutUnsetNetwork = false;
 let cachedDeploymentNetwork: StellarNetwork | undefined;
 
 function getDeploymentNetwork(): StellarNetwork {
@@ -32,7 +31,7 @@ function getDeploymentNetwork(): StellarNetwork {
 
 export function _resetDeploymentNetworkForTesting(): void {
   cachedDeploymentNetwork = undefined;
-  warnedAboutUnsetNetwork = false;
+  defaultWarningState.warnedAboutUnsetNetwork = false;
 }
 
 /**
@@ -47,8 +46,18 @@ export function _resetDeploymentNetworkForTesting(): void {
  *   time; the warning is the "clearly-labelled default" that keeps an
  *   unconfigured mainnet deploy from being silent.
  */
+export interface ExplorerWarningOptions {
+  /** Logger used for the unset-network warning. Defaults to console.warn. */
+  warn?: (message: string) => void;
+  /** Per-run warning state. Defaults to the process-wide flag. */
+  state?: { warnedAboutUnsetNetwork: boolean };
+}
+
+const defaultWarningState = { warnedAboutUnsetNetwork: false };
+
 export function resolveStellarNetwork(
   raw: string | undefined = process.env.NEXT_PUBLIC_STELLAR_NETWORK,
+  { warn, state = defaultWarningState }: ExplorerWarningOptions = {},
 ): StellarNetwork {
   const value = raw?.trim().toLowerCase();
 
@@ -62,9 +71,10 @@ export function resolveStellarNetwork(
     );
   }
 
-  if (!warnedAboutUnsetNetwork && typeof console !== 'undefined') {
-    warnedAboutUnsetNetwork = true;
-    console.warn(
+  const logger = warn ?? (typeof console !== 'undefined' ? console.warn.bind(console) : undefined);
+  if (!state.warnedAboutUnsetNetwork && logger) {
+    state.warnedAboutUnsetNetwork = true;
+    logger(
       `${NETWORK_ENV} is not set; explorer links will point at testnet. ` +
         `Set it to "mainnet" for a production deployment.`,
     );

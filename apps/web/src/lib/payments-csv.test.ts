@@ -103,6 +103,14 @@ describe('paymentsToCsv', () => {
     expect(csv).toContain(`"'=HYPERLINK(""http://evil"",""x"")"`);
   });
 
+  it.each([
+    ['2026-07-13T10:00:00.000Z', '2026-07-13T10:00:00.000Z'],
+    ['=1+1', "'=1+1"],
+  ])('neutralizes the timestamp column: %j', (ts, expected) => {
+    const cells = lines(paymentsToCsv([payment({ ts })]))[1].split(',');
+    expect(cells[1]).toBe(expected);
+  });
+
   it('preserves unicode routes untouched', () => {
     const csv = paymentsToCsv([payment({ route: '/api/데이터/日本語/émoji-🚀' })]);
     expect(csv).toContain('/api/데이터/日本語/émoji-🚀');
