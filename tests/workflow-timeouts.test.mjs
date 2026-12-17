@@ -52,15 +52,17 @@ function workflowFiles() {
 /**
  * Split workflow source into jobs.
  *
- * Returns `{ id, line, timeout }` per job, where `line` is the 1-based line of
- * the job key and `timeout` is the raw value of `timeout-minutes` (or `null`
- * when the job does not declare one).
+ * Returns `{ id, line, timeout, uses }` per job, where `line` is the 1-based
+ * line of the job key, `timeout` is the raw value of `timeout-minutes` (or
+ * `null` when the job does not declare one), and `uses` is `true` for reusable
+ * workflow caller jobs (`jobs.<id>.uses`), which GitHub Actions does not allow
+ * to declare `timeout-minutes` on the caller side.
  */
 export function parseJobs(source) {
-  /** @type {{ id: string, line: number, timeout: string | null }[]} */
+  /** @type {{ id: string, line: number, timeout: string | null, uses: boolean }[]} */
   const jobs = [];
   let inJobs = false;
-  /** @type {{ id: string, line: number, timeout: string | null } | null} */
+  /** @type {{ id: string, line: number, timeout: string | null, uses: boolean } | null} */
   let current = null;
 
   source.split(/\r?\n/).forEach((line, index) => {
@@ -81,7 +83,7 @@ export function parseJobs(source) {
 
     const jobKey = /^ {2}([A-Za-z0-9_-]+):\s*(?:#.*)?$/.exec(line);
     if (jobKey) {
-      current = { id: jobKey[1], line: index + 1, timeout: null };
+      current = { id: jobKey[1], line: index + 1, timeout: null, uses: false };
       jobs.push(current);
       return;
     }
@@ -90,6 +92,8 @@ export function parseJobs(source) {
 
     const timeout = /^ {4}timeout-minutes:\s*(\S+)/.exec(line);
     if (timeout) current.timeout = timeout[1];
+
+    if (/^ {4}uses:\s*\S+/.test(line)) current.uses = true;
   });
 
   return jobs;
@@ -102,7 +106,7 @@ function jobsOf(file) {
 test('every job in .github/workflows/ declares timeout-minutes', () => {
   const missing = workflowFiles().flatMap((file) =>
     jobsOf(file)
-      .filter((job) => job.timeout === null)
+      .filter((job) => !job.uses && job.timeout === null)
       .map((job) => `${file}:${job.line} job "${job.id}"`),
   );
 
@@ -171,11 +175,14 @@ test('the parser reads job keys and ignores on:, concurrency: and permissions:',
     '    runs-on: ubuntu-latest',
     '    steps:',
     '      - run: echo "hi"',
+    '  reusable:',
+    '    uses: org/repo/.github/workflows/shared.yml@abc123',
     '',
   ].join('\n');
 
   assert.deepEqual(parseJobs(sample), [
-    { id: 'bounded', line: 11, timeout: '10' },
-    { id: 'unbounded', line: 16, timeout: null },
+    { id: 'bounded', line: 11, timeout: '10', uses: false },
+    { id: 'unbounded', line: 16, timeout: null, uses: false },
+    { id: 'reusable', line: 20, timeout: null, uses: true },
   ]);
 });

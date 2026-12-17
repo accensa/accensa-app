@@ -167,7 +167,9 @@ the window the row is `failed` and is listed on the dashboard.
 
 **Signature.** Ed25519 over the UTF-8 bytes of `<X-Accensa-Timestamp>.<raw-body>`
 (the Unix-seconds timestamp string, a literal `.`, and the exact request body bytes;
-the body itself is sent unchanged on the wire).
+the body itself is sent unchanged on the wire). Existing receivers that previously
+verified `X-Signature` over the raw body alone must update to verify over
+`<X-Accensa-Timestamp>.<raw-body>`.
 
 | Header                  | Value                                                     |
 | ----------------------- | --------------------------------------------------------- |
@@ -196,6 +198,9 @@ const ok = verify(
   accensaPublicKey,
   Buffer.from(signature, 'hex'),
 );
+if (!ok) {
+  throw new Error('Invalid webhook signature');
+}
 ```
 
 Body fields: `tx_hash`, `ledger`, `payer`, `amount`, `asset`, `ts`, `route`,
