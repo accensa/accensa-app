@@ -104,9 +104,12 @@ export async function drainEvents(
     // the cursor alone would loop forever against an RPC that always returns one.
     if (page.events.length < EVENTS_PAGE_LIMIT) return { events, drained: true, pages };
 
-    const next = page.cursor ?? page.events[page.events.length - 1]?.id;
-    if (!next) return { events, drained: true, pages };
-    cursor = next;
+    // A Soroban getEvents cursor is an opaque paging token, not an event id.
+    // Never substitute an event id when the RPC omits a cursor: treat an
+    // absent cursor as the end of this ledger window so the sweep terminates
+    // cleanly without sending an invalid or rewind-inducing cursor.
+    if (!page.cursor) return { events, drained: true, pages };
+    cursor = page.cursor;
 
     if (withinBudget && !withinBudget()) return { events, drained: false, pages };
   }
