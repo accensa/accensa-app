@@ -1,36 +1,7 @@
-import { CsvPayment, CSV_BOM, toCsvRow } from '../payments-csv';
-import { assetLabel } from '../money';
-
-const HEADERS = [
-  'Transaction Hash',
-  'Timestamp',
-  'Amount',
-  'Asset',
-  'Asset Identifier',
-  'Payer',
-  'Route',
-  'Method',
-  'Ledger',
-  'Refunded',
-];
-
-function neutralizeFormula(value: string): string {
-  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-}
+import { type CsvPayment, CSV_BOM, HEADERS, formatPaymentCsvRow, toCsvRow } from '../payments-csv';
 
 export function formatCsvRow(payment: CsvPayment): string {
-  return toCsvRow([
-    neutralizeFormula(payment.tx_hash),
-    payment.ts,
-    payment.amount,
-    assetLabel(payment.asset),
-    neutralizeFormula(payment.asset ?? 'native'),
-    neutralizeFormula(payment.payer),
-    neutralizeFormula(payment.route ?? ''),
-    neutralizeFormula(payment.method ?? ''),
-    payment.ledger === null ? '' : String(payment.ledger),
-    payment.refunded ? 'Yes' : '',
-  ]);
+  return formatPaymentCsvRow(payment);
 }
 
 /**
