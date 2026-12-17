@@ -40,6 +40,12 @@ describe('traditionalProcessingFee', () => {
     expect(() => traditionalProcessingFee('1', { percent: 'abc', fixed: '0.30' })).toThrow();
     expect(() => traditionalProcessingFee('1', { percent: '0.029', fixed: '-1' })).toThrow();
   });
+
+  it('pins the invalid amount error message', () => {
+    expect(() => traditionalProcessingFee('abc')).toThrow(
+      "SavingsCalculator: invalid amount 'abc'",
+    );
+  });
 });
 
 describe('accensaProcessingFee', () => {

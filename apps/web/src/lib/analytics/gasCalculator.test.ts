@@ -122,6 +122,11 @@ describe('traditionalCardFeeForVolume', () => {
     // 1,000 XLM = 10^10 stroops: 2.9% = 29 XLM, + 0.30 = 29.30 XLM.
     expect(traditionalCardFeeForVolume(10_000_000_000n)).toBe(293_000_000n);
   });
+
+  it('pins zero and 1000 stroop volumes', () => {
+    expect(traditionalCardFeeForVolume(0n)).toBe(3_000_000n);
+    expect(traditionalCardFeeForVolume(1000n)).toBe(3_000_029n);
+  });
 });
 
 describe('gasLogToCsv', () => {
@@ -142,5 +147,11 @@ describe('gasLogToCsv', () => {
 
   it('prepends the UTF-8 BOM for the export', () => {
     expect(gasCsvExport([]).charCodeAt(0)).toBe(0xfeff);
+  });
+
+  it('ends with CRLF and one header line for an empty log', () => {
+    const csv = gasLogToCsv([]);
+    expect(csv.endsWith('\r\n')).toBe(true);
+    expect(csv.split('\r\n').filter(Boolean)).toHaveLength(1);
   });
 });
