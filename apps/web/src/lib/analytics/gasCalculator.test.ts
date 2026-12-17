@@ -47,6 +47,12 @@ describe('parseGasFeeLogEntry', () => {
       parseGasFeeLogEntry({ txHash: 'a'.repeat(64), fee: 100, timestamp: 'not-a-date' }),
     ).toThrow();
   });
+
+  it('requires a txHash', () => {
+    expect(() =>
+      parseGasFeeLogEntry({ ledger: 1, fee: 100, timestamp: '2026-01-01T00:00:00Z' }),
+    ).toThrow('GasCalculator: receipt is missing txHash');
+  });
 });
 
 describe('aggregateGasFees', () => {
@@ -96,6 +102,7 @@ describe('aggregateGasFees', () => {
   it('handles an empty log', () => {
     const aggregate = aggregateGasFees([]);
     expect(aggregate.totalStroops).toBe(0n);
+    expect(aggregate.transactions).toBe(0);
     expect(aggregate.averageStroopsPerTx).toBeNull();
     expect(aggregate.buckets).toHaveLength(0);
   });
@@ -106,6 +113,10 @@ describe('stroopsToXlm', () => {
     expect(stroopsToXlm(100n)).toBe('0.0000100');
     expect(stroopsToXlm(1_234_567_890n)).toBe('123.4567890');
   });
+
+  it('formats 12_345_678 stroops to seven decimals', () => {
+    expect(stroopsToXlm(12_345_678n)).toBe('1.2345678');
+  });
 });
 
 describe('formatFeeToVolumeRatio', () => {
@@ -114,6 +125,13 @@ describe('formatFeeToVolumeRatio', () => {
     expect(formatFeeToVolumeRatio(0.029)).toBe('2.9000%');
     expect(formatFeeToVolumeRatio(0)).toBe('0%');
     expect(formatFeeToVolumeRatio(null)).toBe('—');
+  });
+
+  it('pins null, zero, tiny and half ratios', () => {
+    expect(formatFeeToVolumeRatio(null)).toBe('—');
+    expect(formatFeeToVolumeRatio(0)).toBe('0%');
+    expect(formatFeeToVolumeRatio(1e-7)).toBe('<0.0001%');
+    expect(formatFeeToVolumeRatio(0.5)).toBe('50.0000%');
   });
 });
 
