@@ -16,6 +16,16 @@ describe('evaluatePaymentRisk', () => {
     expect(result.reasons).toContain('Tor exit node');
   });
 
+  it.each([
+    [4, 0, false],
+    [5, 20, true],
+    [6, 20, true],
+  ])('scores %i failed attempts at %i when the limit is 5', (attempts, score, flagged) => {
+    const result = evaluatePaymentRisk({ failedAttemptsInWindow: attempts });
+    expect(result.score).toBe(score);
+    expect(result.reasons.includes('At least 5 failed attempts in 15 minutes')).toBe(flagged);
+  });
+
   it('leaves a residential matching-country payment low risk', () => {
     expect(
       evaluatePaymentRisk({

@@ -66,13 +66,13 @@ export function evaluatePaymentRisk(
   const windowMinutes = signals.windowMinutes ?? rules.velocityWindowMinutes;
   if (
     Number.isFinite(failedAttempts) &&
-    failedAttempts > rules.velocityLimit &&
+    failedAttempts >= rules.velocityLimit &&
     windowMinutes > 0 &&
     windowMinutes <= rules.velocityWindowMinutes
   ) {
     score += 20;
     reasons.push(
-      `More than ${rules.velocityLimit} failed attempts in ${rules.velocityWindowMinutes} minutes`,
+      `At least ${rules.velocityLimit} failed attempts in ${rules.velocityWindowMinutes} minutes`,
     );
   }
 

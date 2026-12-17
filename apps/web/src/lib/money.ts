@@ -1,3 +1,5 @@
+import { parseAssetCode } from '@accensa/sdk/currency';
+
 /**
  * Decimal helpers for Stellar amounts.
  *
@@ -64,6 +66,5 @@ export function formatAmount(amount: string, minDecimals = 2): string {
 
 /** Human label for a SEP-11 asset identifier. */
 export function assetLabel(asset: string | null): string {
-  if (!asset || asset === 'native') return 'XLM';
-  return asset.split(':')[0];
+  return parseAssetCode(asset);
 }

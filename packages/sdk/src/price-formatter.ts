@@ -70,12 +70,12 @@ function parseStroops(input: string): bigint | null {
  * indexer's rows.
  *
  * ```ts
- * formatPrice('12500000', 'native')       // "1.25 XLM"
- * formatPrice('10000000', 'USDC')         // "1.00 USDC"
- * formatPrice('1', 'native')              // "0.0000001 XLM"
+ * formatStroops('12500000', 'native')       // "1.25 XLM"
+ * formatStroops('10000000', 'USDC')         // "1.00 USDC"
+ * formatStroops('1', 'native')              // "0.0000001 XLM"
  * ```
  */
-export function formatPrice(stroopsOrDecimal: string, asset: string = 'native'): string {
+export function formatStroops(stroopsOrDecimal: string, asset: string = 'native'): string {
   const meta = resolveToken(asset);
   const stroops = parseStroops(stroopsOrDecimal);
   if (stroops === null) return stroopsOrDecimal;
@@ -121,14 +121,25 @@ export function formatPriceCompact(stroopsOrDecimal: string): string {
   return `${negative ? '-' : ''}${grouped}${trimmed ? `.${trimmed}` : ''}`;
 }
 
+/** Fallback label for an issuer-only asset identifier with no asset code. */
+export const UNKNOWN_ASSET_CODE = 'UNKNOWN';
+
 /**
  * Extracts the asset code from an asset identifier.
  *
  * SEP-11 uses colons (`USDC:GA...`), while Horizon and the indexer use hyphens
- * (`USDC-GA...`). Both forms must yield `USDC` rather than the full identifier.
+ * (`USDC-GA...`). Both forms yield `USDC` rather than the full identifier. An
+ * issuer-only identifier has no asset code, so it returns `UNKNOWN` instead of
+ * inventing one from the issuer key.
  */
-function parseAssetCode(asset: string): string {
-  return asset.split(/[:-]/)[0]!;
+export function parseAssetCode(asset: string | null | undefined): string {
+  if (!asset || asset === 'native') return 'XLM';
+  const separator = asset.search(/[:-]/);
+  if (separator > 0) return asset.slice(0, separator);
+  if (/^G[A-Z2-7]{20,}$/.test(asset) || (asset.startsWith('G') && asset.includes('...'))) {
+    return UNKNOWN_ASSET_CODE;
+  }
+  return asset;
 }
 
 /**
