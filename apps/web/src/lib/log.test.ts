@@ -75,6 +75,68 @@ describe('Structured logger redaction', () => {
 
     consoleSpy.mockRestore();
   });
+
+  test('serialises Error metadata with name and message and omits stack at info, warn, and error (#935)', () => {
+    process.env.LOG_LEVEL = 'info';
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const err = new TypeError('connection refused');
+
+    logger.info('info failed', { error: err });
+    logger.warn('warn failed', { error: err });
+    logger.error('error failed', { error: err });
+
+    expect(consoleSpy).toHaveBeenCalledTimes(3);
+    for (const [line] of consoleSpy.mock.calls) {
+      const parsed = JSON.parse(line as string);
+      expect(parsed.error).toEqual({
+        name: 'TypeError',
+        message: 'connection refused',
+      });
+      expect(parsed.error.stack).toBeUndefined();
+    }
+
+    consoleSpy.mockRestore();
+  });
+
+  test('includes stack trace on Error metadata only when level is debug (#935)', () => {
+    process.env.LOG_LEVEL = 'debug';
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const err = new Error('debug failure');
+
+    logger.debug('debug failed', { error: err });
+
+    expect(consoleSpy).toHaveBeenCalledOnce();
+    const parsed = JSON.parse(consoleSpy.mock.calls[0][0] as string);
+    expect(parsed.level).toBe('debug');
+    expect(parsed.error.name).toBe('Error');
+    expect(parsed.error.message).toBe('debug failure');
+    expect(typeof parsed.error.stack).toBe('string');
+    expect(parsed.error.stack).toContain('debug failure');
+
+    consoleSpy.mockRestore();
+  });
+
+  test('redacts sensitive values inside Error message, stack, and custom properties (#935)', () => {
+    process.env.LOG_LEVEL = 'debug';
+    process.env.DATABASE_URL = 'postgres://user:supersecret@db.internal/app';
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    const err = new Error('failed connecting to postgres://user:supersecret@db.internal/app');
+    (err as Error & { cron_secret?: string }).cron_secret = 'top-secret';
+
+    logger.debug('db error', { error: err });
+
+    const rawLine = consoleSpy.mock.calls[0][0] as string;
+    expect(rawLine).not.toContain('supersecret');
+    expect(rawLine).not.toContain('top-secret');
+
+    const parsed = JSON.parse(rawLine);
+    expect(parsed.error.message).toBe('failed connecting to [REDACTED]');
+    expect(parsed.error.stack).toContain('[REDACTED]');
+    expect(parsed.error.cron_secret).toBe('[REDACTED]');
+
+    consoleSpy.mockRestore();
+  });
 });
 
 describe('LOG_LEVEL resolution (#624)', () => {
