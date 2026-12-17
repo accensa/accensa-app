@@ -148,3 +148,15 @@ describe('getProof', () => {
     expect(result).toBeNull();
   });
 });
+
+describe('buildPreview empty selection (#1019)', () => {
+  it('throws the exact message when there is nothing to anchor', () => {
+    let message = '';
+    try {
+      buildPreview([]);
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toBe('no unanchored payments in this selection');
+  });
+});
