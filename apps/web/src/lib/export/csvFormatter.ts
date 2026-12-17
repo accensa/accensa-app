@@ -35,6 +35,15 @@ export function formatCsvRow(payment: CsvPayment): string {
 
 /**
  * Creates a stream that yields CSV bytes without memory exhaustion.
+ *
+ * Error contract:
+ * - If `paymentGenerator` throws while streaming, the original error is logged
+ *   server-side, `onClose` is invoked once, and the stream is aborted via
+ *   `controller.error(new Error('CSV export stream failed'))` so consumers
+ *   observe a stream failure rather than a complete CSV containing an error row.
+ *   Internal error details are never exposed to the client.
+ * - Row-cap truncation is handled separately and closes the stream normally
+ *   after appending `# EXPORT ROW CAP REACHED,<rowCap>`.
  */
 export function createCsvStream(
   paymentGenerator: AsyncGenerator<CsvPayment[]>,
@@ -81,13 +90,8 @@ export function createCsvStream(
         }
       } catch (error) {
         console.error('Error streaming CSV export:', error);
-        controller.enqueue(
-          encoder.encode(
-            toCsvRow(['# EXPORT ERROR', 'The export could not be completed']) + '\r\n',
-          ),
-        );
-        controller.close();
         finish();
+        controller.error(new Error('CSV export stream failed'));
       }
     },
     cancel() {
