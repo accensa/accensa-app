@@ -131,11 +131,30 @@ export function segmentFunnel(
   by: 'device' | 'wallet',
   filters: FunnelFilters = {},
 ): Segment[] {
-  const values = [...new Set(filterEvents(events, filters).map((e) => e[by]))];
-  return values
-    .map((label) => ({
+  const { range, device, wallet } = filters;
+  const grouped = new Map<string, CheckoutEvent[]>();
+
+  for (const e of events) {
+    if (
+      (range && (e.ts < range.from || e.ts >= range.to)) ||
+      (device && e.device !== device) ||
+      (wallet && e.wallet !== wallet)
+    ) {
+      continue;
+    }
+    const label = e[by];
+    let bucket = grouped.get(label);
+    if (!bucket) {
+      bucket = [];
+      grouped.set(label, bucket);
+    }
+    bucket.push(e);
+  }
+
+  return [...grouped.entries()]
+    .map(([label, bucket]) => ({
       label,
-      funnel: aggregateFunnel(events, { ...filters, [by]: label }),
+      funnel: aggregateFunnel(bucket),
     }))
     .sort(
       (a, b) => b.funnel.steps[0].count - a.funnel.steps[0].count || a.label.localeCompare(b.label),
