@@ -141,6 +141,12 @@ describe('formatSavings', () => {
   it('falls back to $0.00 for unparseable input', () => {
     expect(formatSavings('nope')).toBe('$0.00');
   });
+
+  it('pins zero, negative and unparseable formatting', () => {
+    expect(formatSavings('0')).toBe('$0.00');
+    expect(formatSavings('-1.00')).toBe('-$1.00');
+    expect(formatSavings('abc')).toBe('$0.00');
+  });
 });
 
 describe('default benchmark', () => {
