@@ -88,12 +88,51 @@ describe('price() engine (#168)', () => {
     expect(price(rules, { merchant: 'GAAA', quantity: 20 }, '100').total).toBe('2040');
   });
 
-  it('enforces a floor', () => {
+  it('enforces a floor and records it in applied', () => {
     const rules: PricingRule[] = [
       { name: 'floor', priority: 0, effect: { kind: 'floor', amount: '150' } },
     ];
     const out = price(rules, { merchant: 'GAAA' }, '10');
     expect(out.total).toBe('150');
+    expect(out.applied).toEqual([
+      { rule: 'floor', effect: 'floor:{"kind":"floor","amount":"150"}' },
+    ]);
+  });
+
+  it('records floor and markup in evaluation order when the floor raises the total', () => {
+    const floorFirst: PricingRule[] = [
+      { name: 'min_total', priority: 1, effect: { kind: 'floor', amount: '150' } },
+      { name: 'flat_10pct', priority: 2, effect: { kind: 'markup_pct', percent: '10' } },
+    ];
+    const outFloorFirst = price(floorFirst, { merchant: 'GAAA' }, '100');
+    expect(outFloorFirst.total).toBe('150');
+    expect(outFloorFirst.applied).toEqual([
+      { rule: 'min_total', effect: 'floor:{"kind":"floor","amount":"150"}' },
+      { rule: 'flat_10pct', effect: 'markup_pct:{"kind":"markup_pct","percent":"10"}' },
+    ]);
+
+    const markupFirst: PricingRule[] = [
+      { name: 'flat_10pct', priority: 1, effect: { kind: 'markup_pct', percent: '10' } },
+      { name: 'min_total', priority: 2, effect: { kind: 'floor', amount: '150' } },
+    ];
+    const outMarkupFirst = price(markupFirst, { merchant: 'GAAA' }, '100');
+    expect(outMarkupFirst.total).toBe('150');
+    expect(outMarkupFirst.applied).toEqual([
+      { rule: 'flat_10pct', effect: 'markup_pct:{"kind":"markup_pct","percent":"10"}' },
+      { rule: 'min_total', effect: 'floor:{"kind":"floor","amount":"150"}' },
+    ]);
+  });
+
+  it('omits a matched floor from applied when it does not raise the total', () => {
+    const rules: PricingRule[] = [
+      { name: 'flat_10pct', priority: 1, effect: { kind: 'markup_pct', percent: '10' } },
+      { name: 'min_total', priority: 2, effect: { kind: 'floor', amount: '50' } },
+    ];
+    const out = price(rules, { merchant: 'GAAA' }, '100');
+    expect(out.total).toBe('110');
+    expect(out.applied).toEqual([
+      { rule: 'flat_10pct', effect: 'markup_pct:{"kind":"markup_pct","percent":"10"}' },
+    ]);
   });
 
   it('never negatives a total with a >100% surcharge', () => {
