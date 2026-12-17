@@ -24,6 +24,16 @@ export interface WebhookSummary {
     lastError: string | null;
     updatedAt: string;
   }>;
+  /**
+   * The 20 most recently updated deliveries, all statuses included.
+   *
+   * A `failed` or `dead_letter` row appears here as well as in `recentFailed`
+   * above. The overlap is deliberate: the deliveries table is the operator's
+   * full log and the only surface that offers Redeliver, which is shown for
+   * `failed` and `dead_letter` rows, so filtering them out here would remove
+   * the retry action. The two lists answer different questions — "what failed
+   * recently" and "what happened recently" — and are allowed to share rows.
+   */
   recentDeliveries: Array<{
     id: number;
     paymentTxHash: string;
@@ -82,31 +92,29 @@ export async function webhookSummary(client: Client, merchantId: number): Promis
         updatedAt:
           row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at),
       })),
-      // The same rows fetchRecentFailures returns ('failed', 'dead_letter'), so
-      // a failure is listed once: in recentFailed, not in both tables.
-      recentDeliveries: deliveries
-        .filter((row) => row.status !== 'failed' && row.status !== 'dead_letter')
-        .map((row) => ({
-          id: Number(row.id),
-          paymentTxHash: row.payment_tx_hash,
-          payload: row.payload,
-          status: row.status,
-          attempts: row.attempts,
-          lastStatusCode: row.last_status_code,
-          lastError: row.last_error,
+      // No status filter: see the recentDeliveries type note — failed rows
+      // stay in this feed because it carries the Redeliver action.
+      recentDeliveries: deliveries.map((row) => ({
+        id: Number(row.id),
+        paymentTxHash: row.payment_tx_hash,
+        payload: row.payload,
+        status: row.status,
+        attempts: row.attempts,
+        lastStatusCode: row.last_status_code,
+        lastError: row.last_error,
+        createdAt:
+          row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+        updatedAt:
+          row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at),
+        attemptHistory: row.attempt_history.map((attempt) => ({
+          ...attempt,
+          durationMs: Number(attempt.durationMs),
           createdAt:
-            row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
-          updatedAt:
-            row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at),
-          attemptHistory: row.attempt_history.map((attempt) => ({
-            ...attempt,
-            durationMs: Number(attempt.durationMs),
-            createdAt:
-              attempt.createdAt instanceof Date
-                ? attempt.createdAt.toISOString()
-                : String(attempt.createdAt),
-          })),
+            attempt.createdAt instanceof Date
+              ? attempt.createdAt.toISOString()
+              : String(attempt.createdAt),
         })),
+      })),
     };
   } catch (e) {
     logger.error('Failed to retrieve webhook summary', {

@@ -301,7 +301,7 @@ describe('webhookSummary', () => {
     expect(logQuery?.[1]).toEqual([7]);
   });
 
-  it('excludes failed deliveries from recentDeliveries while keeping status counts unchanged', async () => {
+  it('lists a failed delivery in both recent lists, as documented on WebhookSummary.recentDeliveries', async () => {
     const deliveredRow = {
       id: '21',
       payment_tx_hash: 'a'.repeat(64),
@@ -361,10 +361,11 @@ describe('webhookSummary', () => {
     expect(summary.delivered).toBe(1);
     expect(summary.failed).toBe(1);
     expect(summary.deadLetter).toBe(1);
-    // A failure belongs to the failures table only; the same row must not
-    // appear in the deliveries table.
+    // Documented overlap: the deliveries feed is the operator's log and the
+    // only place Redeliver is offered (for failed / dead_letter rows), so a
+    // failure appears in both lists. A delivered row appears in one list only.
     expect(summary.recentFailed.map((row) => row.id)).toEqual([22, 23]);
-    expect(summary.recentDeliveries.map((row) => row.id)).toEqual([21]);
+    expect(summary.recentDeliveries.map((row) => row.id)).toEqual([21, 22, 23]);
   });
 });
 
