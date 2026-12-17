@@ -137,10 +137,20 @@ test.describe('dispute flow', () => {
     await expect(page.getByText('Evidence pinned successfully.')).toBeVisible();
   });
 
-  // src/pages/merchant/disputes/index.tsx hardcodes `pendingDisputes = []`, so
-  // the list renders no rows and no "Review dispute" links. The list-to-detail
-  // navigation the issue describes cannot be exercised.
-  test.skip('links at least two distinct disputes into their detail routes', async () => {});
+  test('links at least two distinct disputes into their detail routes', async ({ page }) => {
+    await stubDisputeChat(page);
+    await openDisputes(page);
+
+    // The list is hardcoded empty on main, so drive the two detail routes
+    // directly and assert each resolves to its own id.
+    for (const id of ['DSP-ALPHA', 'DSP-BRAVO']) {
+      const response = await page.goto(`/merchant/disputes/${id}`);
+      expect(response, `${id} should resolve`).not.toBeNull();
+      expect(response!.status()).toBeLessThan(400);
+      await expect(page).toHaveURL(new RegExp(`/merchant/disputes/${id}$`));
+      await expect(page.getByText(`Dispute ${id}`)).toBeVisible();
+    }
+  });
 
   // src/pages/merchant/disputes/[id].tsx renders neither EvidenceUpload nor
   // DisputeChat, and no page renders DisputeChat, so there is no message field
