@@ -64,6 +64,12 @@ describe('accensaProcessingFee', () => {
     expect(() => accensaProcessingFee('1', { operations: 0 })).toThrow();
     expect(() => accensaProcessingFee('1', { networkFeeStroops: -1n })).toThrow();
   });
+
+  it('pins the operations error message', () => {
+    expect(() => accensaProcessingFee('1.00', { operations: 0 })).toThrow(
+      /operations must be a positive integer/,
+    );
+  });
 });
 
 describe('netSavingsForTransaction', () => {
@@ -84,6 +90,12 @@ describe('netSavingsForTransaction', () => {
   it('floors savings at zero when the benchmark is below the actual fee', () => {
     const savings = netSavingsForTransaction('1', { percent: '0', fixed: '0' });
     expect(savings.netSavings).toBe('0.0000000');
+  });
+
+  it('pins the invalid amount error message', () => {
+    expect(() => netSavingsForTransaction('abc')).toThrow(
+      "SavingsCalculator: invalid amount 'abc'",
+    );
   });
 });
 
@@ -125,6 +137,13 @@ describe('summarizeSavings', () => {
     expect(summary.totalSavings).toBe('0.0000000');
     expect(summary.monthTransactionCount).toBe(0);
   });
+
+  it('pins zeroed totals with now 0', () => {
+    const summary = summarizeSavings([], { now: 0 });
+    expect(summary.transactionCount).toBe(0);
+    expect(summary.totalSavings).toBe('0.0000000');
+    expect(summary.monthSavings).toBe('0.0000000');
+  });
 });
 
 describe('savingsMilestone', () => {
@@ -134,6 +153,10 @@ describe('savingsMilestone', () => {
     expect(savingsMilestone('999.99')).toBe(500);
     expect(savingsMilestone('10000')).toBe(10000);
     expect(savingsMilestone('25000')).toBe(10000);
+  });
+
+  it('returns null below the first milestone', () => {
+    expect(savingsMilestone('0.00')).toBeNull();
   });
 });
 
