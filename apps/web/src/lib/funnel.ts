@@ -52,7 +52,11 @@ export interface FunnelStep {
 
 export interface FunnelResult {
   steps: FunnelStep[];
-  /** The step after which the largest share of sessions was lost; null when nothing was lost. */
+  /**
+   * The step where the largest number of sessions was lost (previous step count minus this step
+   * count), using higher `dropOff` percentage as a tie-breaker and earlier step order for remaining
+   * ties; null when nothing was lost.
+   */
   bottleneck: FunnelStep | null;
   /** Overall start-to-settled conversion, 0 to 100. */
   overallConversion: number;
@@ -109,8 +113,19 @@ export function aggregateFunnel(
   });
 
   let bottleneck: FunnelStep | null = null;
-  for (const step of steps.slice(1)) {
-    if (step.dropOff > 0 && (!bottleneck || step.dropOff > bottleneck.dropOff)) bottleneck = step;
+  let bottleneckLost = 0;
+  for (let i = 1; i < steps.length; i++) {
+    const step = steps[i];
+    const lost = steps[i - 1].count - step.count;
+    if (
+      lost > 0 &&
+      (!bottleneck ||
+        lost > bottleneckLost ||
+        (lost === bottleneckLost && step.dropOff > bottleneck.dropOff))
+    ) {
+      bottleneck = step;
+      bottleneckLost = lost;
+    }
   }
 
   return {
