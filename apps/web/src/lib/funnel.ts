@@ -69,16 +69,22 @@ export function percent(part: number, whole: number): number {
 
 const STEP_INDEX = new Map<FunnelStepKey, number>(FUNNEL_STEPS.map((s, i) => [s.key, i]));
 
+/** Normalise a wallet identifier for case-insensitive comparison and segmentation. */
+function normalizeWallet(wallet: string): string {
+  return wallet.trim().toLowerCase();
+}
+
 export function filterEvents(
   events: CheckoutEvent[],
   filters: FunnelFilters = {},
 ): CheckoutEvent[] {
   const { range, device, wallet } = filters;
+  const normalizedWallet = wallet ? normalizeWallet(wallet) : '';
   return events.filter(
     (e) =>
       (!range || (e.ts >= range.from && e.ts < range.to)) &&
       (!device || e.device === device) &&
-      (!wallet || e.wallet === wallet),
+      (!normalizedWallet || normalizeWallet(e.wallet) === normalizedWallet),
   );
 }
 
@@ -146,11 +152,31 @@ export function segmentFunnel(
   by: 'device' | 'wallet',
   filters: FunnelFilters = {},
 ): Segment[] {
-  const values = [...new Set(filterEvents(events, filters).map((e) => e[by]))];
-  return values
-    .map((label) => ({
+  const { range, device, wallet } = filters;
+  const normalizedWallet = wallet ? normalizeWallet(wallet) : '';
+  const grouped = new Map<string, CheckoutEvent[]>();
+
+  for (const e of events) {
+    if (
+      (range && (e.ts < range.from || e.ts >= range.to)) ||
+      (device && e.device !== device) ||
+      (normalizedWallet && normalizeWallet(e.wallet) !== normalizedWallet)
+    ) {
+      continue;
+    }
+    const label = by === 'wallet' ? normalizeWallet(e.wallet) : e.device;
+    let bucket = grouped.get(label);
+    if (!bucket) {
+      bucket = [];
+      grouped.set(label, bucket);
+    }
+    bucket.push(e);
+  }
+
+  return [...grouped.entries()]
+    .map(([label, bucket]) => ({
       label,
-      funnel: aggregateFunnel(events, { ...filters, [by]: label }),
+      funnel: aggregateFunnel(bucket),
     }))
     .sort(
       (a, b) => b.funnel.steps[0].count - a.funnel.steps[0].count || a.label.localeCompare(b.label),

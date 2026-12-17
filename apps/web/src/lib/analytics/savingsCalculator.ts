@@ -256,5 +256,5 @@ export function formatSavings(savings: string): string {
   const whole = cents / 100n;
   const frac = (cents % 100n).toString().padStart(2, '0');
   const grouped = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return `${negative ? '-' : ''}$${grouped}.${frac}`;
+  return `${negative && cents > 0n ? '-' : ''}$${grouped}.${frac}`;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PostgresClient } from './db';
-import { getSyncHistory } from './sync-history';
+import { getSyncHistory, recordSyncEvent } from './sync-history';
 
 type SyncEventRow = {
   id: number;
@@ -72,12 +72,29 @@ describe('getSyncHistory', () => {
   it('forwards a parsed composite (ledger, id) cursor to the keyset query', async () => {
     const { client, query } = createClient();
 
-    await getSyncHistory(client, 'merchant-1', { cursor: 'ledger:123:id:45' });
+    await getSyncHistory(client, 7, { cursor: 'ledger:123:id:45' });
 
     const [sql, params] = pageQuery(query);
     expect(sql).toContain('AND (ledger, id) < ($2, $3)');
     expect(sql).toContain('ORDER BY ledger DESC, id DESC');
-    expect(params).toEqual(['merchant-1', 123, 45, 21]);
+    expect(params).toEqual([7, 123, 45, 21]);
+  });
+
+  it('creates sync_events with an integer merchant_id foreign key matching merchants(id)', async () => {
+    const { client, query } = createClient();
+
+    await getSyncHistory(client, 7);
+
+    const [ddl] = query.mock.calls[0] as [string];
+    expect(ddl).toContain('merchant_id INT NOT NULL REFERENCES merchants(id) ON DELETE CASCADE');
+    expect(ddl).not.toMatch(/merchant_id\s+UUID/i);
+
+    const [, countParams] = query.mock.calls[1] as [string, unknown[]];
+    const [, pageParams] = pageQuery(query);
+    expect(countParams).toEqual([7]);
+    expect(pageParams[0]).toBe(7);
+    expect(typeof countParams[0]).toBe('number');
+    expect(typeof pageParams[0]).toBe('number');
   });
 
   it.each(['ledger:abc', 'ledger:123', 'ledger:123:id:0', 'ledger:123:id:abc', '123', null])(
@@ -86,13 +103,14 @@ describe('getSyncHistory', () => {
       const { client, query } = createClient();
       const options = cursor === null ? {} : { cursor };
 
-      await expect(getSyncHistory(client, 'merchant-1', options)).resolves.toMatchObject({
+      await expect(getSyncHistory(client, 1, options)).resolves.toMatchObject({
         nextCursor: null,
       });
 
       const [sql, params] = pageQuery(query);
       expect(sql).not.toContain('(ledger, id) <');
-      expect(params).toEqual(['merchant-1', 21]);
+      expect(sql).not.toContain('AND ledger <');
+      expect(params).toEqual([1, 21]);
     },
   );
 
@@ -102,7 +120,7 @@ describe('getSyncHistory', () => {
   ])('uses the default or clamped page limit', async ({ options, expectedLimit }) => {
     const { client, query } = createClient();
 
-    await getSyncHistory(client, 'merchant-1', options);
+    await getSyncHistory(client, 1, options);
 
     const [, params] = pageQuery(query);
     expect(params[params.length - 1]).toBe(expectedLimit + 1);
@@ -113,7 +131,7 @@ describe('getSyncHistory', () => {
       Array.from({ length: 21 }, (_, index) => event(200 - index, 500 - index)),
     );
 
-    const page = await getSyncHistory(client, 'merchant-1');
+    const page = await getSyncHistory(client, 1);
 
     expect(page.entries).toHaveLength(20);
     expect(page.entries[page.entries.length - 1]?.ledger).toBe(181);
@@ -123,7 +141,7 @@ describe('getSyncHistory', () => {
   it('does not return a next cursor when the page is short', async () => {
     const { client } = createClient([event(3, 30), event(2, 20), event(1, 10)]);
 
-    const page = await getSyncHistory(client, 'merchant-1');
+    const page = await getSyncHistory(client, 1);
 
     expect(page.entries.map(({ ledger }) => ledger)).toEqual([3, 2, 1]);
     expect(page.nextCursor).toBeNull();
@@ -136,12 +154,12 @@ describe('getSyncHistory', () => {
       event(499, 9, { payments_inserted: 2, duration_ms: 33 }),
     ]);
 
-    const page1 = await getSyncHistory(client, 'merchant-1', { limit: 1 });
+    const page1 = await getSyncHistory(client, 1, { limit: 1 });
     expect(page1.entries).toHaveLength(1);
     expect(page1.entries[0]).toMatchObject({ ledger: 500, paymentsInserted: 3, durationMs: 22 });
     expect(page1.nextCursor).toBe('ledger:500:id:11');
 
-    const page2 = await getSyncHistory(client, 'merchant-1', {
+    const page2 = await getSyncHistory(client, 1, {
       limit: 1,
       cursor: page1.nextCursor ?? undefined,
     });
@@ -149,12 +167,26 @@ describe('getSyncHistory', () => {
     expect(page2.entries[0]).toMatchObject({ ledger: 500, paymentsInserted: 1, durationMs: 11 });
     expect(page2.nextCursor).toBe('ledger:500:id:10');
 
-    const page3 = await getSyncHistory(client, 'merchant-1', {
+    const page3 = await getSyncHistory(client, 1, {
       limit: 1,
       cursor: page2.nextCursor ?? undefined,
     });
     expect(page3.entries).toHaveLength(1);
     expect(page3.entries[0]).toMatchObject({ ledger: 499, paymentsInserted: 2, durationMs: 33 });
     expect(page3.nextCursor).toBeNull();
+  });
+});
+
+describe('recordSyncEvent', () => {
+  it('inserts an integer merchant_id parameter', async () => {
+    const query = vi.fn().mockResolvedValueOnce({ rows: [] });
+    const client = { query } as unknown as PostgresClient;
+
+    await recordSyncEvent(client, 42, 1000, 3, 250);
+
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO sync_events'),
+      [42, 1000, 3, 250],
+    );
   });
 });

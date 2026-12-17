@@ -180,9 +180,9 @@ export function price(
 
   const unitBaseMinor = parseDecimal(base);
   const baseMinor = unitBaseMinor * BigInt(quantity);
-  const ordered = [...rules].sort(
-    (a, b) => a.priority - b.priority || rules.indexOf(a) - rules.indexOf(b),
-  );
+  const ordered = rules
+    .map((rule, index) => ({ rule, index }))
+    .sort((a, b) => a.rule.priority - b.rule.priority || a.index - b.index);
 
   let markup = 0n;
   let surcharge = 0n;
@@ -192,7 +192,7 @@ export function price(
 
   const applied: PriceBreakdown['applied'] = [];
 
-  for (const rule of ordered) {
+  for (const { rule } of ordered) {
     if (!matches(rule, ctx, unitBaseMinor)) continue;
     switch (rule.effect.kind) {
       case 'markup_pct':

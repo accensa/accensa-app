@@ -75,7 +75,7 @@ export function parseGasFeeLogEntry(receipt: GasReceiptInput): GasFeeLogEntry {
 
   // The fee is an integer stroop count, not an XLM decimal — parsing it via
   // toStroops would scale it by 10^7.
-  const feeRaw = typeof receipt.fee === 'number' ? receipt.fee : receipt.fee;
+  const feeRaw = receipt.fee;
   if (typeof feeRaw !== 'number' && typeof feeRaw !== 'string') {
     throw new Error(`GasCalculator: receipt ${txHash} is missing a fee`);
   }

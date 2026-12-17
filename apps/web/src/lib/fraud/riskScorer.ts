@@ -66,14 +66,19 @@ export function evaluatePaymentRisk(
   const windowMinutes = signals.windowMinutes ?? rules.velocityWindowMinutes;
   if (
     Number.isFinite(failedAttempts) &&
-    failedAttempts > rules.velocityLimit &&
+    Number.isFinite(windowMinutes) &&
     windowMinutes > 0 &&
-    windowMinutes <= rules.velocityWindowMinutes
+    rules.velocityWindowMinutes > 0
   ) {
-    score += 20;
-    reasons.push(
-      `More than ${rules.velocityLimit} failed attempts in ${rules.velocityWindowMinutes} minutes`,
-    );
+    const effectiveLimit =
+      windowMinutes > rules.velocityWindowMinutes
+        ? Math.ceil((rules.velocityLimit * windowMinutes) / rules.velocityWindowMinutes)
+        : rules.velocityLimit;
+
+    if (failedAttempts > effectiveLimit) {
+      score += 20;
+      reasons.push(`More than ${effectiveLimit} failed attempts in ${windowMinutes} minutes`);
+    }
   }
 
   const boundedScore = Math.min(100, Math.max(0, Math.round(score)));

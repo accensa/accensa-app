@@ -71,7 +71,7 @@ function createCursor(ledger: number, id: number): string {
  */
 export async function getSyncHistory(
   client: PostgresClient,
-  merchantId: string,
+  merchantId: number,
   opts: { limit?: number; cursor?: string } = {},
 ): Promise<SyncHistoryPage> {
   const limit = Math.min(opts.limit ?? 20, 100);
@@ -81,7 +81,7 @@ export async function getSyncHistory(
   await client.query(`
     CREATE TABLE IF NOT EXISTS sync_events (
       id SERIAL PRIMARY KEY,
-      merchant_id UUID NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+      merchant_id INT NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
       ledger INTEGER NOT NULL,
       synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       payments_inserted INTEGER DEFAULT 0,
@@ -104,7 +104,7 @@ export async function getSyncHistory(
     FROM sync_events
     WHERE merchant_id = $1
   `;
-  const params: (string | number)[] = [merchantId];
+  const params: number[] = [merchantId];
 
   if (afterCursor !== null) {
     query += ` AND (ledger, id) < ($${params.length + 1}, $${params.length + 2})`;
@@ -143,7 +143,7 @@ export async function getSyncHistory(
  */
 export async function recordSyncEvent(
   client: PostgresClient,
-  merchantId: string,
+  merchantId: number,
   ledger: number,
   paymentsInserted: number,
   durationMs: number,
