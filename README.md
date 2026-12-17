@@ -165,19 +165,38 @@ jitter, capped at one hour. 5xx, 429, and transport errors are retried; other
 4xx are not. A `429` honours `Retry-After` (delta-seconds or HTTP-date). After
 the window the row is `failed` and is listed on the dashboard.
 
-**Signature.** Ed25519 over the exact UTF-8 body bytes, the same scheme as
-settlement reporting.
+**Signature.** Ed25519 over the UTF-8 bytes of `<X-Accensa-Timestamp>.<raw-body>`
+(the Unix-seconds timestamp string, a literal `.`, and the exact request body bytes;
+the body itself is sent unchanged on the wire).
 
-| Header                  | Value                                         |
-| ----------------------- | --------------------------------------------- |
-| `Content-Type`          | `application/json`                            |
-| `X-Signature`           | hex-encoded Ed25519 signature of the raw body |
-| `X-Accensa-Timestamp`   | Unix seconds at sign time                     |
-| `X-Accensa-Delivery-Id` | `webhook_deliveries.id`                       |
+| Header                  | Value                                                     |
+| ----------------------- | --------------------------------------------------------- |
+| `Content-Type`          | `application/json`                                        |
+| `X-Signature`           | hex-encoded Ed25519 signature of `<timestamp>.<raw-body>` |
+| `X-Accensa-Timestamp`   | Unix seconds at sign time (bound inside the signature)    |
+| `X-Accensa-Delivery-Id` | `webhook_deliveries.id`                                   |
 
 `WEBHOOK_SIGNING_KEY` is a 32-byte Ed25519 private key as hex. Without it,
-queued deliveries fail closed rather than going out unsigned. Verify with the
-matching public key over the raw request body, then parse JSON.
+queued deliveries fail closed rather than going out unsigned. Verify the
+timestamp freshness and the signature over `${timestamp}.${rawBody}` with the
+matching Ed25519 public key before parsing JSON:
+
+```ts
+import { verify } from 'node:crypto';
+
+const timestamp = req.headers['x-accensa-timestamp'];
+const signature = req.headers['x-signature'];
+const ageSeconds = Math.floor(Date.now() / 1000) - Number(timestamp);
+if (!Number.isFinite(ageSeconds) || ageSeconds < 0 || ageSeconds > 300) {
+  throw new Error('Stale webhook timestamp');
+}
+const ok = verify(
+  null,
+  Buffer.from(`${timestamp}.${rawBody}`, 'utf8'),
+  accensaPublicKey,
+  Buffer.from(signature, 'hex'),
+);
+```
 
 Body fields: `tx_hash`, `ledger`, `payer`, `amount`, `asset`, `ts`, `route`,
 `method`.

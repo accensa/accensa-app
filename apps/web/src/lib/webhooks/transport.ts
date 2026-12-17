@@ -11,8 +11,9 @@ export interface DeliveryAttemptOutcome {
 
 /**
  * One signed HTTP attempt against the merchant's endpoint: Ed25519 signature
- * over the exact body bytes, hard abort at `timeoutMs` either way (the race
- * covers fetch implementations that ignore `signal`).
+ * over `<X-Accensa-Timestamp>.<body>` (UTF-8), hard abort at `timeoutMs` either
+ * way (the race covers fetch implementations that ignore `signal`). The wire
+ * body itself is sent unchanged.
  *
  * Never throws — signing, transport, and timeout failures collapse into a
  * retryable outcome, exactly as the pre-#350 inline block did.
@@ -32,7 +33,8 @@ export async function attemptDelivery(input: {
   let transportError = false;
 
   try {
-    const signature = signBody(input.body, input.signingKey);
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature = signBody(input.body, input.signingKey, timestamp);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), input.timeoutMs);
     try {
@@ -41,7 +43,7 @@ export async function attemptDelivery(input: {
         headers: {
           'Content-Type': 'application/json',
           'X-Signature': signature,
-          'X-Accensa-Timestamp': String(Math.floor(Date.now() / 1000)),
+          'X-Accensa-Timestamp': timestamp,
           'X-Accensa-Delivery-Id': String(input.id),
         },
         body: input.body,

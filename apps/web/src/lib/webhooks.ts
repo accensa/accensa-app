@@ -32,7 +32,7 @@ export {
 export type { AttemptResult, DeliveryStatus, PaymentPayload } from './webhooks/types.ts';
 export { backoffMs, nextRetryAt, parseRetryAfter, shouldRetry } from './webhooks/retry-policy.ts';
 export { canonicalPayload, payloadFromRow } from './webhooks/payload.ts';
-export { bodyDigest, signBody } from './webhooks/signing.ts';
+export { bodyDigest, signBody, signedPayload } from './webhooks/signing.ts';
 export {
   enqueueWebhookDelivery,
   pendingDue,
