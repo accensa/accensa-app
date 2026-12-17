@@ -114,4 +114,50 @@ describe('price() engine (#168)', () => {
       /positive integer/,
     );
   });
+
+  it('preserves insertion order for duplicate rule object references without mutating input', () => {
+    const sharedRule: PricingRule = {
+      name: 'shared_markup',
+      priority: 1,
+      effect: { kind: 'markup_pct', percent: '10' },
+    };
+    const otherRule: PricingRule = {
+      name: 'other_markup',
+      priority: 1,
+      effect: { kind: 'markup_pct', percent: '25' },
+    };
+    const rules = [sharedRule, otherRule, sharedRule];
+    const snapshot = [...rules];
+
+    const out = price(rules, { merchant: 'GAAA' }, '100');
+
+    expect(out.markup).toBe('10');
+    expect(out.applied).toEqual([
+      { rule: 'shared_markup', effect: 'markup_pct:{"kind":"markup_pct","percent":"10"}' },
+    ]);
+    expect(rules).toEqual(snapshot);
+
+    // When the duplicate appears after another equal-priority rule, the earlier rule wins.
+    const reordered = [otherRule, sharedRule, sharedRule];
+    const out2 = price(reordered, { merchant: 'GAAA' }, '100');
+    expect(out2.markup).toBe('25');
+    expect(out2.applied[0].rule).toBe('other_markup');
+  });
+
+  it('stably sorts a large rule list (10,000 rules) without quadratic indexOf lookups', () => {
+    const rules: PricingRule[] = Array.from({ length: 10_000 }, (_, i) => ({
+      name: `rule_${i}`,
+      priority: i % 5,
+      effect: { kind: 'markup_fixed', amount: String(i + 1) },
+    }));
+
+    const out = price(rules, { merchant: 'GAAA' }, '100');
+
+    // Index 0 has priority 0 and is first in insertion order.
+    expect(out.markup).toBe('1');
+    expect(out.total).toBe('101');
+    expect(out.applied).toEqual([
+      { rule: 'rule_0', effect: 'markup_fixed:{"kind":"markup_fixed","amount":"1"}' },
+    ]);
+  });
 });
