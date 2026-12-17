@@ -85,18 +85,39 @@ export function evaluatePaymentRisk(
   };
 }
 
+/** Maximum number of IP reputation entries kept in one process. */
+export const MAX_IP_REPUTATION_CACHE_ENTRIES = 1000;
+
 export function createCachedIpReputationProvider(
   provider: IpReputationProvider,
   ttlMs = 5 * 60_000,
+  maxEntries = MAX_IP_REPUTATION_CACHE_ENTRIES,
 ): IpReputationProvider {
   const cache = new Map<string, { value: IpReputation; expiresAt: number }>();
 
   return {
     async lookup(ipAddress) {
+      const now = Date.now();
       const cached = cache.get(ipAddress);
-      if (cached && cached.expiresAt > Date.now()) return cached.value;
+      if (cached) {
+        if (cached.expiresAt > now) return cached.value;
+        cache.delete(ipAddress);
+      }
 
       const value = await provider.lookup(ipAddress);
+
+      // Bound insertion order: remove expired entries first, then the oldest.
+      if (cache.size >= maxEntries) {
+        for (const [key, entry] of cache) {
+          if (entry.expiresAt <= now) cache.delete(key);
+        }
+        while (cache.size >= maxEntries) {
+          const oldest = cache.keys().next().value;
+          if (oldest === undefined) break;
+          cache.delete(oldest);
+        }
+      }
+
       cache.set(ipAddress, { value, expiresAt: Date.now() + ttlMs });
       return value;
     },

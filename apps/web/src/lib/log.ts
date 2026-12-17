@@ -25,6 +25,24 @@ const SENSITIVE_KEY_ENV_VARS = {
 
 const SENSITIVE_KEYS = new Set(Object.keys(SENSITIVE_KEY_ENV_VARS));
 
+/**
+ * Single predicate for redaction: exact sensitive names plus common suffixes.
+ * Used for both object key checks and selecting secrets for string replacement.
+ */
+export function isSensitiveKey(key: string): boolean {
+  const normalized = key.toLowerCase();
+  return (
+    SENSITIVE_KEYS.has(normalized) ||
+    normalized === 'authorization' ||
+    normalized === 'cookie' ||
+    normalized === 'token' ||
+    normalized === 'password' ||
+    normalized === 'secret' ||
+    normalized.endsWith('_key') ||
+    normalized.endsWith('_secret')
+  );
+}
+
 export const LOG_LEVELS = Object.freeze({
   debug: 10,
   info: 20,
@@ -66,8 +84,9 @@ export function redact(obj: unknown): unknown {
 
   if (typeof obj === 'string') {
     // Also redact string values if they look like known sensitive environment variables
-    const secrets = Object.values(SENSITIVE_KEY_ENV_VARS)
-      .map((envVar) => process.env[envVar])
+    const secrets = Object.entries(SENSITIVE_KEY_ENV_VARS)
+      .filter(([key]) => isSensitiveKey(key))
+      .map(([, envVar]) => process.env[envVar])
       .filter(Boolean) as string[];
 
     let redactedString = obj;
@@ -87,7 +106,7 @@ export function redact(obj: unknown): unknown {
 
   const redactedObj: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(obj)) {
-    if (SENSITIVE_KEYS.has(key.toLowerCase())) {
+    if (isSensitiveKey(key)) {
       redactedObj[key] = '[REDACTED]';
     } else {
       redactedObj[key] =

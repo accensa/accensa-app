@@ -26,6 +26,7 @@ To make migration order unambiguous, deterministic, and self-documenting, the fi
 | `008_inventory_reservations.sql`          | `012_inventory_reservations.sql`          | Creates `inventory_items`, `inventory_reservations`, and line-item tables.         |
 | `009_multi_store_organizations.sql`       | `013_multi_store_organizations.sql`       | Creates `merchant_stores`, `merchant_api_keys`, and `merchant_catalog_items`.      |
 | —                                         | `014_payment_fee_stroops.sql`             | Adds nullable `fee_stroops` to `payments` for observed network fees.               |
+| —                                         | `015_notifications.sql`                   | Creates `notifications` table and its merchant indexes.                            |
 
 ## Invariant Enforcement
 

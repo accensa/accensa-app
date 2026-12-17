@@ -3,6 +3,7 @@ import type { Client } from 'pg';
 import {
   ensureNotificationSchema,
   listNotifications,
+  MAX_NOTIFICATION_LIMIT,
   getUnreadNotificationCount,
   markAllNotificationsAsRead,
   markNotificationAsRead,
@@ -55,6 +56,12 @@ describe('ensureNotificationSchema', () => {
     expect(sql).toContain('idx_notifications_merchant_created');
     expect(sql).toContain('idx_notifications_merchant_unread');
   });
+
+  it('issues no DDL on later calls in the same process', async () => {
+    const client = fakeClient();
+    await ensureNotificationSchema(client);
+    expect(client.query).not.toHaveBeenCalled();
+  });
 });
 
 describe('listNotifications', () => {
@@ -103,6 +110,33 @@ describe('listNotifications', () => {
     const [notification] = await listNotifications(client, 1);
     expect(notification.category).toBe('system');
   });
+
+  it('issues exactly one query for one list call', async () => {
+    const client = fakeClient([ROW]);
+    await listNotifications(client, 1);
+    expect(client.query).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [1, 1],
+    [50, 50],
+    [100, 100],
+    [101, MAX_NOTIFICATION_LIMIT],
+    [10_000, MAX_NOTIFICATION_LIMIT],
+  ])('accepts limit %i and passes %i to SQL', async (input, expected) => {
+    const client = fakeClient([ROW]);
+    await listNotifications(client, 1, input);
+    expect(client.query.mock.calls[0][1][1]).toBe(expected);
+  });
+
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    'refuses invalid limit %s',
+    async (limit) => {
+      const client = fakeClient([ROW]);
+      await expect(listNotifications(client, 1, limit)).rejects.toThrow(RangeError);
+      expect(client.query).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('getUnreadNotificationCount', () => {
