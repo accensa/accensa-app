@@ -115,6 +115,88 @@ describe('price() engine (#168)', () => {
     );
   });
 
+  it.each([
+    { unitBase: '50', quantity: 1, expectedBase: '50', expectedMarkup: '0', expectedTotal: '50' },
+    {
+      unitBase: '50',
+      quantity: 3,
+      expectedBase: '150',
+      expectedMarkup: '0',
+      expectedTotal: '150',
+    },
+    {
+      unitBase: '100',
+      quantity: 1,
+      expectedBase: '100',
+      expectedMarkup: '10',
+      expectedTotal: '110',
+    },
+    {
+      unitBase: '100',
+      quantity: 3,
+      expectedBase: '300',
+      expectedMarkup: '30',
+      expectedTotal: '330',
+    },
+  ])(
+    'evaluates minBase against unit price ($unitBase x $quantity) while still scaling returned base',
+    ({ unitBase, quantity, expectedBase, expectedMarkup, expectedTotal }) => {
+      const rules: PricingRule[] = [
+        {
+          name: 'unit_over_100',
+          priority: 0,
+          match: { minBase: '100' },
+          effect: { kind: 'markup_pct', percent: '10' },
+        },
+      ];
+      const out = price(rules, { merchant: 'GAAA', quantity }, unitBase);
+      expect(out.base).toBe(expectedBase);
+      expect(out.markup).toBe(expectedMarkup);
+      expect(out.total).toBe(expectedTotal);
+    },
+  );
+
+  it.each([
+    { unitBase: '50', quantity: 1, expectedBase: '50', expectedMarkup: '5', expectedTotal: '55' },
+    {
+      unitBase: '50',
+      quantity: 3,
+      expectedBase: '150',
+      expectedMarkup: '15',
+      expectedTotal: '165',
+    },
+    {
+      unitBase: '100',
+      quantity: 1,
+      expectedBase: '100',
+      expectedMarkup: '0',
+      expectedTotal: '100',
+    },
+    {
+      unitBase: '100',
+      quantity: 3,
+      expectedBase: '300',
+      expectedMarkup: '0',
+      expectedTotal: '300',
+    },
+  ])(
+    'evaluates maxBase against unit price ($unitBase x $quantity) while still scaling returned base',
+    ({ unitBase, quantity, expectedBase, expectedMarkup, expectedTotal }) => {
+      const rules: PricingRule[] = [
+        {
+          name: 'unit_under_100',
+          priority: 0,
+          match: { maxBase: '100' },
+          effect: { kind: 'markup_pct', percent: '10' },
+        },
+      ];
+      const out = price(rules, { merchant: 'GAAA', quantity }, unitBase);
+      expect(out.base).toBe(expectedBase);
+      expect(out.markup).toBe(expectedMarkup);
+      expect(out.total).toBe(expectedTotal);
+    },
+  );
+
   it('preserves insertion order for duplicate rule object references without mutating input', () => {
     const sharedRule: PricingRule = {
       name: 'shared_markup',

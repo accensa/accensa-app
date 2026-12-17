@@ -75,7 +75,36 @@ describe('aggregateFunnel', () => {
       ...Array.from({ length: 2 }, (_, i) => session(`d${i}`, 1)).flat(),
     ];
     const r = aggregateFunnel(events);
-    expect(r.bottleneck?.key).toBe('authorization_approved'); // 50% lost, ties with settled
+    expect(r.bottleneck?.key).toBe('authorization_approved'); // 4 lost (50%) beats 2 lost (50%)
+  });
+
+  it('ranks bottleneck by sessions lost rather than a tiny 100% drop', () => {
+    // 10 open -> 2 connect (lost 8, 80%) -> 2 authorize (lost 0, 0%) -> 0 settle (lost 2, 100%)
+    const events = [
+      ...Array.from({ length: 8 }, (_, i) => session(`drop-early-${i}`, 1)).flat(),
+      ...Array.from({ length: 2 }, (_, i) => session(`drop-late-${i}`, 3)).flat(),
+    ];
+    const r = aggregateFunnel(events);
+    expect(r.steps.map((s) => s.count)).toEqual([10, 2, 2, 0]);
+    expect(r.steps[1].dropOff).toBe(80);
+    expect(r.steps[3].dropOff).toBe(100);
+    // wallet_connected lost 8 sessions (80%), outranking payment_settled which lost 2 sessions (100%).
+    expect(r.bottleneck?.key).toBe('wallet_connected');
+    expect(r.bottleneck?.dropOff).toBe(80);
+  });
+
+  it('breaks equal sessions-lost ties by higher dropOff percentage', () => {
+    // 10 open -> 6 connect (lost 4, 40%) -> 2 authorize (lost 4, 66.67%) -> 2 settle (lost 0, 0%)
+    const events = [
+      ...Array.from({ length: 4 }, (_, i) => session(`d1-${i}`, 1)).flat(),
+      ...Array.from({ length: 4 }, (_, i) => session(`d2-${i}`, 2)).flat(),
+      ...Array.from({ length: 2 }, (_, i) => session(`ok-${i}`, 4)).flat(),
+    ];
+    const r = aggregateFunnel(events);
+    expect(r.steps.map((s) => s.count)).toEqual([10, 6, 2, 2]);
+    // Both wallet_connected and authorization_approved lost 4 sessions; authorization_approved has higher dropOff (66.67% > 40%).
+    expect(r.bottleneck?.key).toBe('authorization_approved');
+    expect(r.bottleneck?.dropOff).toBeCloseTo(200 / 3);
   });
 
   it('counts a session once per step even with duplicate events', () => {
