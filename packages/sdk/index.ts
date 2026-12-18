@@ -331,11 +331,18 @@ export async function reportSettlement(
       throw abort;
     }
     body = signed.body;
-    return doFetch(input, {
+    const pending = doFetch(input, {
       ...init,
       headers: { ...baseHeaders, 'X-Signature': signed.signatureHex },
       body: signed.payload,
     });
+    // Signing can take longer than a very short timeout. Do not wait on a
+    // fetch implementation that only listens for a future abort event.
+    if (init?.signal?.aborted) {
+      void pending.catch(() => {});
+      throw new DOMException('The operation was aborted.', 'AbortError');
+    }
+    return pending;
   };
 
   try {
