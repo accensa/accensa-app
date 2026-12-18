@@ -184,9 +184,15 @@ export function aggregateGasFees(entries: GasFeeLogEntry[]): GasAggregate {
   }
 
   // Span from the first paid fee to the newest entry.
-  const stamps = entries.map((entry) => Date.parse(entry.timestamp));
-  const earliest = Math.min(...stamps);
-  const latest = Math.max(...stamps);
+  // Folded one entry at a time: spreading the whole log into Math.min/max
+  // overflows the engine's argument limit on a large log.
+  let earliest = Number.POSITIVE_INFINITY;
+  let latest = Number.NEGATIVE_INFINITY;
+  for (const entry of entries) {
+    const stamp = Date.parse(entry.timestamp);
+    earliest = Math.min(earliest, stamp);
+    latest = Math.max(latest, stamp);
+  }
 
   let maxStroops = 0n;
   for (const cell of days.values()) {

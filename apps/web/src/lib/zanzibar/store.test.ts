@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
-import { PostgresZanzibarStore, DelegatingZanzibarClient } from './store';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { PostgresZanzibarStore, DelegatingZanzibarClient, SpiceDBClient, objectOf } from './store';
 import { PERMISSIONS, permissionOf } from './schema';
 
 /**
@@ -93,4 +93,47 @@ describe('schema helpers', () => {
     expect(permissionOf('view_payments')).toBe('view_payments');
     expect(permissionOf('self_destruct')).toBeNull();
   });
+});
+
+describe('SpiceDBClient object parsing (#988)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('sends the same parsed object_id in check and list for a plain merchant id', async () => {
+    const bodies: unknown[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      if (url.endsWith('/check')) {
+        return new Response(JSON.stringify({ permitted: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ relationship_tuples: [] }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = new SpiceDBClient('https://spicedb.test', 'tok');
+    const obj = objectOf(42);
+    expect(await client.check(obj, PERMISSIONS.VIEW_PAYMENTS, 'user:u_1')).toBe(true);
+    expect(await client.list(obj)).toEqual([]);
+
+    expect(bodies[0]).toMatchObject({
+      resource: { object_type: 'merchant', object_id: '42' },
+    });
+    expect(bodies[1]).toMatchObject({
+      tuple_filter: { resource: { object_type: 'merchant', object_id: '42' } },
+    });
+  });
+
+  it.each(['', 'merchant:', 'other:42', 'merchant:42:extra', 'merchant:42#owner'])(
+    'refuses malformed object reference %j without calling SpiceDB',
+    async (malformed) => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+
+      const client = new SpiceDBClient('https://spicedb.test', 'tok');
+      expect(await client.check(malformed, PERMISSIONS.VIEW_PAYMENTS, 'user:u_1')).toBe(false);
+      await expect(client.list(malformed)).rejects.toThrow(/Invalid Zanzibar object reference/);
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
 });

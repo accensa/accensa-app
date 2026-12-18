@@ -112,5 +112,17 @@ describe('verify-auth', () => {
       expect(extractMerchantId({ sub: '456' })).toBe('456');
       expect(extractMerchantId({})).toBeNull();
     });
+
+    it('converts finite numeric claims to decimal strings and rejects empty or non-finite claims (#986)', () => {
+      expect(extractMerchantId({ merchantId: 42 })).toBe('42');
+      expect(typeof extractMerchantId({ merchantId: 42 })).toBe('string');
+      expect(extractMerchantId({ sub: 99 })).toBe('99');
+      expect(extractMerchantId({ merchantId: '' })).toBeNull();
+      expect(extractMerchantId({ merchantId: '', sub: 'fallback' })).toBe('fallback');
+      expect(extractMerchantId({ sub: '' })).toBeNull();
+      expect(extractMerchantId({ merchantId: Number.NaN })).toBeNull();
+      expect(extractMerchantId({ merchantId: Number.POSITIVE_INFINITY })).toBeNull();
+      expect(extractMerchantId({ merchantId: { id: 1 } })).toBeNull();
+    });
   });
 });

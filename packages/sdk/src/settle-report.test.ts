@@ -41,6 +41,17 @@ describe('settleEndpointUrl', () => {
   it('does not double a trailing slash', () => {
     expect(settleEndpointUrl('https://accensa.test/')).toBe(SETTLE_URL);
   });
+
+  it('strips multiple trailing slashes while preserving a base path (#987)', () => {
+    expect(settleEndpointUrl('https://accensa.test//')).toBe(SETTLE_URL);
+    expect(settleEndpointUrl('https://accensa.test///')).toBe(SETTLE_URL);
+    expect(settleEndpointUrl('https://accensa.test/indexer')).toBe(
+      `https://accensa.test/indexer${SETTLE_ENDPOINT}`,
+    );
+    expect(settleEndpointUrl('https://accensa.test/indexer//')).toBe(
+      `https://accensa.test/indexer${SETTLE_ENDPOINT}`,
+    );
+  });
 });
 
 describe('toSettleHookPayload', () => {

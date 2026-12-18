@@ -29,8 +29,25 @@ export interface ZanzibarClient {
   list(object: string): Promise<TupleKey[]>;
 }
 
+const MERCHANT_OBJECT_PREFIX = `${OBJECT_TYPES.MERCHANT}:`;
+
 function objectOf(merchantId: number): string {
   return `${OBJECT_TYPES.MERCHANT}:${merchantId}`;
+}
+
+/**
+ * Parses a `merchant:<id>` object reference produced by `objectOf`.
+ * Returns `null` for malformed strings (wrong prefix, empty id, extra `:` or
+ * `#` delimiters) so both `check` and `list` refuse rather than forwarding a
+ * partial id.
+ */
+function parseMerchantObjectId(object: string): string | null {
+  if (!object.startsWith(MERCHANT_OBJECT_PREFIX)) return null;
+  const objectId = object.slice(MERCHANT_OBJECT_PREFIX.length);
+  if (objectId.length === 0 || objectId.includes(':') || objectId.includes('#')) {
+    return null;
+  }
+  return objectId;
 }
 
 /**
@@ -47,6 +64,9 @@ export class SpiceDBClient implements ZanzibarClient {
   ) {}
 
   async check(object: string, permission: WildcardPermission, user: UserRef): Promise<boolean> {
+    const objectId = parseMerchantObjectId(object);
+    if (!objectId) return false;
+
     const res = await fetch(`${this.baseUrl}/v1/relationships/check`, {
       method: 'POST',
       headers: {
@@ -57,7 +77,7 @@ export class SpiceDBClient implements ZanzibarClient {
         consistency: { minimize_latency: true },
         resource: {
           object_type: OBJECT_TYPES.MERCHANT,
-          object_id: object.split('#')[0].split(':')[1],
+          object_id: objectId,
         },
         permission,
         subject: { object: { object_type: 'user', object_id: user.replace(/^user:/, '') } },
@@ -70,6 +90,11 @@ export class SpiceDBClient implements ZanzibarClient {
   }
 
   async list(object: string): Promise<TupleKey[]> {
+    const objectId = parseMerchantObjectId(object);
+    if (!objectId) {
+      throw new Error(`Invalid Zanzibar object reference: ${object}`);
+    }
+
     const res = await fetch(`${this.baseUrl}/v1/relationships/read`, {
       method: 'POST',
       headers: {
@@ -78,7 +103,7 @@ export class SpiceDBClient implements ZanzibarClient {
       },
       body: JSON.stringify({
         tuple_filter: {
-          resource: { object_type: OBJECT_TYPES.MERCHANT, object_id: object.split(':')[1] },
+          resource: { object_type: OBJECT_TYPES.MERCHANT, object_id: objectId },
         },
       }),
       cache: 'no-store',
@@ -155,8 +180,9 @@ export class PostgresZanzibarStore implements ZanzibarClient {
   constructor(private readonly client: Client) {}
 
   async check(object: string, permission: WildcardPermission, user: UserRef): Promise<boolean> {
-    const merchantId = Number(object.split(':')[1]);
-    if (!merchantId) return false;
+    const objectId = parseMerchantObjectId(object);
+    const merchantId = objectId ? Number(objectId) : NaN;
+    if (!Number.isInteger(merchantId) || merchantId <= 0) return false;
 
     const res = await this.client.query<{ relation: string }>(
       `SELECT relation FROM role_tuples WHERE merchant_id = $1 AND "user" = $2`,
@@ -179,8 +205,9 @@ export class PostgresZanzibarStore implements ZanzibarClient {
   }
 
   async list(object: string): Promise<TupleKey[]> {
-    const merchantId = Number(object.split(':')[1]);
-    if (!merchantId) return [];
+    const objectId = parseMerchantObjectId(object);
+    const merchantId = objectId ? Number(objectId) : NaN;
+    if (!Number.isInteger(merchantId) || merchantId <= 0) return [];
     const res = await this.client.query<{ relation: string; user: string }>(
       `SELECT relation, "user" FROM role_tuples WHERE merchant_id = $1 ORDER BY relation, "user"`,
       [merchantId],
