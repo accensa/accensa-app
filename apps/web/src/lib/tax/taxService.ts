@@ -48,6 +48,22 @@ export type ProductTaxClassification = 'standard' | 'digital_service' | 'physica
 
 export type TaxRuleType = 'EU_VAT' | 'US_STATE' | 'STANDARD_GLOBAL';
 
+export class UnknownTaxJurisdictionError extends Error {
+  readonly country: string;
+  readonly postalCode: string;
+
+  constructor(country: string, postalCode: string) {
+    const trimmed = postalCode.trim();
+    const detail = trimmed ? `postal code "${trimmed}"` : 'missing postal code';
+    super(
+      `Cannot compute US state sales tax for ${detail}: state is not in US_STATE_RATES and no merchant standardRate or customRates override was provided`,
+    );
+    this.name = 'UnknownTaxJurisdictionError';
+    this.country = country;
+    this.postalCode = postalCode;
+  }
+}
+
 export interface MerchantTaxRule {
   type: TaxRuleType;
   standardRate?: number; // e.g. 0.10 for 10%
@@ -198,9 +214,11 @@ export function calculateTax({
       if (state && US_STATE_RATES[state] !== undefined) {
         rate = US_STATE_RATES[state];
         jurisdiction = `US-${state}`;
+      } else if (rule?.standardRate !== undefined) {
+        rate = rule.standardRate;
+        jurisdiction = 'US-CUSTOM';
       } else {
-        rate = rule?.standardRate ?? 0.05;
-        jurisdiction = state ? `US-${state}` : 'US-STANDARD';
+        throw new UnknownTaxJurisdictionError(normCountry, postalCode);
       }
     } else if (ruleType === 'STANDARD_GLOBAL') {
       rate = rule?.standardRate ?? 0.08;
