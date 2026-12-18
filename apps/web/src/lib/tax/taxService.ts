@@ -2,8 +2,22 @@ import { useMemo } from 'react';
 import { fromStroops, toStroops } from '../money';
 
 const STROOPS_PER_CENT = 100_000n;
-const BPS_DENOMINATOR = 10_000n;
-const TAX_DENOMINATOR = STROOPS_PER_CENT * BPS_DENOMINATOR;
+
+/** Converts a decimal rate to an exact fraction from its decimal representation. */
+function rateToFraction(rate: number): { numerator: bigint; denominator: bigint } {
+  if (!Number.isFinite(rate) || rate <= 0) return { numerator: 0n, denominator: 1n };
+  const text = rate.toString().toLowerCase();
+  const match = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(text);
+  if (!match) return { numerator: 0n, denominator: 1n };
+  const whole = match[1];
+  const fraction = match[2] ?? '';
+  const exponent = match[3] ? Number(match[3]) : 0;
+  let numerator = BigInt(whole + fraction);
+  let denominator = 10n ** BigInt(fraction.length);
+  if (exponent >= 0) numerator *= 10n ** BigInt(exponent);
+  else denominator *= 10n ** BigInt(-exponent);
+  return { numerator, denominator };
+}
 
 /**
  * Integer division with round half-up (away from zero) for non-negative
@@ -199,9 +213,13 @@ export function calculateTax({
 
   const taxRateBps = Math.round(rate * 10_000);
   const percentage = taxRateBps / 100;
+  const rateFraction = rateToFraction(rate);
   const taxCents =
-    subtotalStroops > 0n && taxRateBps > 0
-      ? divideRoundHalfUp(subtotalStroops * BigInt(taxRateBps), TAX_DENOMINATOR)
+    subtotalStroops > 0n && rateFraction.numerator > 0n
+      ? divideRoundHalfUp(
+          subtotalStroops * rateFraction.numerator,
+          rateFraction.denominator * STROOPS_PER_CENT,
+        )
       : 0n;
   const taxStroops = taxCents * STROOPS_PER_CENT;
   const totalStroops = subtotalStroops + taxStroops;
