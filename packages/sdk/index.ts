@@ -297,7 +297,7 @@ export async function reportSettlement(
   // an uncaught TypeError on a path that promises never to throw.
   const url = settleEndpointUrl(opts.indexerUrl);
 
-  const doFetch = opts.fetchImpl ?? globalThis.fetch;
+  const doFetch = opts.retry?.fetchImpl ?? opts.fetchImpl ?? globalThis.fetch;
   if (typeof doFetch !== 'function') {
     report(new AccensaNetworkError('No fetch implementation available'), body);
     return false;
@@ -349,7 +349,7 @@ export async function reportSettlement(
         headers: baseHeaders,
         signal: controller.signal,
       },
-      { fetchImpl: signedFetch, ...opts.retry },
+      { ...opts.retry, fetchImpl: signedFetch },
     );
     return true;
   } catch (error) {
