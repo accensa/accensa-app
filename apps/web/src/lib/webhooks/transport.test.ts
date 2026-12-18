@@ -1,7 +1,20 @@
+import { createPrivateKey, createPublicKey, verify as edVerify } from 'node:crypto';
 import { describe, it, expect, vi } from 'vitest';
 import { attemptDelivery } from './transport.ts';
 
 const KEY_32_BYTES = '11'.repeat(32);
+
+function publicKeyFor(seedHex: string) {
+  const privateKey = createPrivateKey({
+    key: Buffer.concat([
+      Buffer.from('302e020100300506032b657004220420', 'hex'),
+      Buffer.from(seedHex, 'hex'),
+    ]),
+    format: 'der',
+    type: 'pkcs8',
+  });
+  return createPublicKey(privateKey);
+}
 
 const base = {
   id: '7',
@@ -23,9 +36,22 @@ describe('attemptDelivery — the extracted HTTP edge of deliverDue (#350)', () 
     });
     expect(outcome.durationMs).toBeGreaterThanOrEqual(0);
     const [, init] = fetchImpl.mock.calls[0]!;
+    const headers = init?.headers as Record<string, string>;
     expect(init?.method).toBe('POST');
-    expect((init?.headers as Record<string, string>)['X-Signature']).toMatch(/^[0-9a-f]{128}$/);
-    expect((init?.headers as Record<string, string>)['X-Accensa-Delivery-Id']).toBe('7');
+    expect(init?.body).toBe(base.body);
+    expect(headers['X-Signature']).toMatch(/^[0-9a-f]{128}$/);
+    expect(headers['X-Accensa-Timestamp']).toMatch(/^\d+$/);
+    expect(headers['X-Accensa-Delivery-Id']).toBe('7');
+
+    // Signature binds X-Accensa-Timestamp and the unchanged body bytes;
+    // changing the timestamp invalidates verification.
+    const pubKey = publicKeyFor(KEY_32_BYTES);
+    const sigBuf = Buffer.from(headers['X-Signature']!, 'hex');
+    const ts = headers['X-Accensa-Timestamp']!;
+    expect(edVerify(null, Buffer.from(`${ts}.${base.body}`, 'utf8'), pubKey, sigBuf)).toBe(true);
+    expect(
+      edVerify(null, Buffer.from(`${Number(ts) + 1}.${base.body}`, 'utf8'), pubKey, sigBuf),
+    ).toBe(false);
   });
 
   it('surfaces a 5xx status and its Retry-After without calling it transport', async () => {

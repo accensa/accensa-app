@@ -15,7 +15,7 @@ describe('Structured logger redaction', () => {
 
   test('redacts specific keys from objects', () => {
     const input = {
-      safe_key: 'hello',
+      request_id: 'hello',
       DATABASE_URL: 'postgres://user:pass@host/db',
       nested: {
         cron_secret: 'super-secret',
@@ -26,7 +26,7 @@ describe('Structured logger redaction', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const result = redact(input) as any;
     expect(result.DATABASE_URL).toBe('[REDACTED]');
-    expect(result.safe_key).toBe('hello');
+    expect(result.request_id).toBe('hello');
     expect(result.nested.cron_secret).toBe('[REDACTED]');
     expect(result.nested.other).toBe(123);
   });
@@ -57,6 +57,39 @@ describe('Structured logger redaction', () => {
     delete process.env.WEBHOOK_URL;
     expect(() => redact('plain message')).not.toThrow();
     expect(redact('plain message')).toBe('plain message');
+  });
+
+  test('redacts sensitive key names and suffixes', () => {
+    const result = redact({
+      authorization: 'Bearer abc',
+      Cookie: 'session=xyz',
+      token: 't-123',
+      password: 'pw',
+      secret: 's',
+      api_key: 'k1',
+      signing_secret: 'k2',
+      merchant_public_key: 'k3',
+      webhook_url: 'https://example.com/hook',
+      'x-signature': 'sig',
+      nested: { jwt: 'nested-token', ok: true },
+    }) as Record<string, unknown>;
+
+    for (const key of [
+      'authorization',
+      'Cookie',
+      'token',
+      'password',
+      'secret',
+      'api_key',
+      'signing_secret',
+      'merchant_public_key',
+      'webhook_url',
+      'x-signature',
+    ]) {
+      expect(result[key]).toBe('[REDACTED]');
+    }
+    expect((result.nested as Record<string, unknown>).jwt).toBe('nested-token');
+    expect((result.nested as Record<string, unknown>).ok).toBe(true);
   });
 
   test('logger outputs valid JSON', () => {

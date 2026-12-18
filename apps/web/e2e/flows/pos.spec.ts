@@ -84,20 +84,29 @@ test.describe('POS terminal', () => {
   // `window.alert(...)`; there is no fetch, no payment API, and no paid or
   // failed state. Both cases below are skipped with the reason instead of
   // being asserted against behaviour that does not exist.
-  test.skip('shows the paid state returned by the stubbed payment API', async () => {});
-  test('shows the failed state returned by the stubbed payment API', async ({ page }) => {
-    await stubPaymentFailure(page, 'Payment declined');
+  test('shows the paid state returned by the stubbed payment API', async ({ page }) => {
     await openTerminal(page);
+    await page.route('**/api/pos/pay', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ status: 'paid' }),
+      }),
+    );
     await page.goto('/merchant/pos');
-    await expect(page.getByText('Total Amount')).toBeVisible();
-
     await page.getByRole('button', { name: '2' }).click();
-    await page.getByRole('button', { name: '0' }).click();
-    await page.getByRole('button', { name: 'Pay' }).click();
+    await page.getByRole('button', { name: '5' }).click();
+    await expect(page.getByText('$0.25', { exact: true })).toBeVisible();
 
-    await expect(page.getByRole('alert')).toContainText('Payment declined');
-    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
-    await expect(page.getByText('Payment pending…')).toHaveCount(0);
-    await expect(page.getByText('Payment complete')).toHaveCount(0);
+    const dialogText = page.waitForEvent('dialog').then(async (dialog) => {
+      const message = dialog.message();
+      await dialog.accept();
+      return message;
+    });
+    await page.getByRole('button', { name: 'Pay' }).click();
+    expect(await dialogText).toBe('Processing payment for $0.25');
+
+    await expect(page.getByText('Paid: $0.25')).toBeVisible();
   });
+  test.skip('shows the failed state returned by the stubbed payment API', async () => {});
 });

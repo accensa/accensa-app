@@ -1,11 +1,17 @@
 /** @vitest-environment node */
+import { createHash } from 'crypto';
+import type { Client } from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   decryptTotpSecret,
   encryptTotpSecret,
+  generateBackupCodes,
   generateTotpSecret,
   generateTotpUri,
   hashBackupCode,
+  hashBackupCodes,
+  redeemBackupCode,
+  verifyBackupCodeHash,
   verifyTotpToken,
 } from './totp';
 
@@ -65,9 +71,61 @@ describe('TOTP helpers', () => {
     expect(uri.searchParams.get('period')).toBe('30');
   });
 
-  it('hashes backup codes independent of case and surrounding whitespace', () => {
-    expect(hashBackupCode(' abcd-1234 ')).toBe(hashBackupCode('ABCD-1234'));
-    expect(hashBackupCode('ABCD-1234')).toBe(hashBackupCode('ABCD-1234'));
+  it('generates 80-bit Base32 backup codes in XXXX-XXXX-XXXX-XXXX form', () => {
+    const codes = generateBackupCodes(10);
+    expect(codes).toHaveLength(10);
+    // 16 Base32 chars (5 bits each) = 80 bits of entropy, grouped as 4-4-4-4.
+    for (const code of codes) {
+      expect(code).toMatch(/^[A-Z2-7]{4}-[A-Z2-7]{4}-[A-Z2-7]{4}-[A-Z2-7]{4}$/);
+      expect(code.replace(/-/g, '')).toHaveLength(16);
+    }
+    expect(new Set(codes).size).toBe(10);
+  });
+
+  it('stores salted scrypt hashes and verifies independent of case and whitespace', () => {
+    const first = hashBackupCode('ABCD-EFGH-IJKL-MNOP');
+    const second = hashBackupCode('ABCD-EFGH-IJKL-MNOP');
+
+    expect(first).toMatch(/^scrypt:v1:[0-9a-f]{32}:[0-9a-f]{64}$/);
+    expect(first).not.toBe(second);
+    expect(verifyBackupCodeHash(' abcd-efgh-ijkl-mnop ', first)).toBe(true);
+    expect(verifyBackupCodeHash('ABCD-EFGH-IJKL-MNOP', first)).toBe(true);
+    expect(verifyBackupCodeHash('ZZZZ-ZZZZ-ZZZZ-ZZZZ', first)).toBe(false);
+  });
+
+  it('redeems both new scrypt-hashed codes and legacy unsalted SHA-256 codes', async () => {
+    const [newCode] = generateBackupCodes(1);
+    const newHash = hashBackupCodes([newCode!])[0]!;
+    const legacyCode = 'A1B2-C3D4E5';
+    const legacyHash = createHash('sha256').update(legacyCode, 'utf8').digest('hex');
+
+    let storedHashes = [newHash, legacyHash];
+    const query = vi.fn(async (sql: string, params?: unknown[]) => {
+      if (sql.includes('SELECT secret_encrypted')) {
+        return {
+          rows: [{ secret_encrypted: 'enc', backup_code_hashes: storedHashes, enabled: true }],
+        };
+      }
+      if (sql.includes('UPDATE merchant_totp')) {
+        const nextHashes = params?.[1] as string[];
+        const consumed = (params?.[2] as string[])[0]!;
+        if (!storedHashes.includes(consumed)) return { rowCount: 0, rows: [] };
+        storedHashes = nextHashes;
+        return { rowCount: 1, rows: [] };
+      }
+      return { rowCount: 0, rows: [] };
+    });
+    const client = { query } as unknown as Client;
+
+    // Legacy 40-bit SHA-256 code still redeems once, then cannot be reused.
+    expect(await redeemBackupCode(client, 1, ' a1b2-c3d4e5 ')).toBe(true);
+    expect(storedHashes).toEqual([newHash]);
+    expect(await redeemBackupCode(client, 1, legacyCode)).toBe(false);
+
+    // New 80-bit scrypt-hashed code redeems once, then cannot be reused.
+    expect(await redeemBackupCode(client, 1, newCode!.toLowerCase())).toBe(true);
+    expect(storedHashes).toEqual([]);
+    expect(await redeemBackupCode(client, 1, newCode!)).toBe(false);
   });
 
   it('generateTotpSecret produces a verifiable secret at a pinned clock', () => {

@@ -38,6 +38,7 @@ export const getServerSideProps: GetServerSideProps<Props> = async ({ params }) 
 export default function DisputeDetailPage({
   dispute,
 }: InferGetServerSidePropsType<typeof getServerSideProps>) {
+  const [evidenceStatus, setEvidenceStatus] = useState<'idle' | 'uploading' | 'done'>('idle');
   const [remainingMs, setRemainingMs] = useState(() =>
     Math.max(0, Date.parse(dispute.evidenceDeadline) - Date.now()),
   );
@@ -122,6 +123,44 @@ export default function DisputeDetailPage({
             </li>
           ))}
         </ol>
+      </section>
+
+      <section aria-labelledby="evidence-upload-heading" className="border-y border-slate-200 py-5">
+        <h2 id="evidence-upload-heading" className="text-lg font-semibold">
+          Counter-evidence
+        </h2>
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={() => document.getElementById('evidence-file')?.click()}
+            className="rounded border border-slate-300 px-3 py-2 text-sm font-medium"
+          >
+            Choose evidence
+          </button>
+          <input
+            id="evidence-file"
+            type="file"
+            className="sr-only"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              setEvidenceStatus('uploading');
+              try {
+                const res = await fetch(`/api/disputes/${dispute.id}/evidence`, {
+                  method: 'POST',
+                  body: file,
+                });
+                if (res.ok) setEvidenceStatus('done');
+                else setEvidenceStatus('idle');
+              } catch {
+                setEvidenceStatus('idle');
+              }
+            }}
+          />
+          {evidenceStatus === 'done' && (
+            <p className="mt-2 text-sm text-emerald-700">Evidence pinned successfully.</p>
+          )}
+        </div>
       </section>
     </main>
   );

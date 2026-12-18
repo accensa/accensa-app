@@ -11,10 +11,6 @@ export const dynamic = 'force-dynamic';
 /** Fixed set of relations a merchant can grant on its own object. */
 const GRANTABLE_RELATIONS = new Set<string>([RELATIONS.OWNER, RELATIONS.EDITOR, RELATIONS.VIEWER]);
 
-function subjectFromRequest(request: NextRequest): string | null {
-  return request.headers.get('x-accensa-sub');
-}
-
 /**
  * GET /api/roles — the merchant's current role tuples.
  *
@@ -34,7 +30,6 @@ export async function GET(request: NextRequest) {
 
   const denied = await authorize('view_dashboard', {
     merchant,
-    subject: subjectFromRequest(request),
     request,
   });
   if (denied) return denied;
@@ -70,7 +65,6 @@ export async function POST(request: NextRequest) {
 
   const denied = await authorize('manage_team', {
     merchant,
-    subject: subjectFromRequest(request),
     request,
   });
   if (denied) return denied;

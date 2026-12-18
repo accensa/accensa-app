@@ -107,15 +107,13 @@ function fromRow(row: NotificationRow): Notification {
 }
 
 /**
- * Creates the notifications table if it does not exist.
- *
- * Follows the same defensive pattern as `ensureSchema` in `lib/db.ts`: every
- * DB-touching handler calls this first, so a fresh database works without a
- * manual migration step. Rows are scoped by `merchant_id` and every query the
- * API issues carries that predicate, matching the tenant isolation the
- * payments and sync_state tables already enforce.
+ * The canonical notifications schema lives in `migrations/016_notifications.sql`.
+ * This runtime guard runs the DDL once per process so a code-provisioned
+ * database still gets the table, while normal requests issue no DDL.
  */
-export async function ensureNotificationSchema(client: Client): Promise<void> {
+let notificationSchemaReady: Promise<void> | null = null;
+
+async function runNotificationSchemaDdl(client: Client): Promise<void> {
   await client.query(`
     CREATE TABLE IF NOT EXISTS notifications (
       id BIGSERIAL PRIMARY KEY,
@@ -139,6 +137,38 @@ export async function ensureNotificationSchema(client: Client): Promise<void> {
 }
 
 /**
+ * Ensures the notifications schema exists at most once per process.
+ *
+ * Rows are scoped by `merchant_id` and every query the API issues carries
+ * that predicate, matching the tenant isolation the payments and sync_state
+ * tables already enforce.
+ */
+export function ensureNotificationSchema(client: Client): Promise<void> {
+  if (!notificationSchemaReady) {
+    notificationSchemaReady = runNotificationSchemaDdl(client).catch((error) => {
+      notificationSchemaReady = null;
+      throw error;
+    });
+  }
+  return notificationSchemaReady;
+}
+
+/** Maximum number of notifications returned by `listNotifications`. */
+export const MAX_NOTIFICATION_LIMIT = 100;
+
+/**
+ * Validates the page size: positive integers only, clamped to
+ * `MAX_NOTIFICATION_LIMIT`. Zero, negative values, fractions and non-finite
+ * values are refused with a RangeError.
+ */
+function normalizeNotificationLimit(limit: number): number {
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw new RangeError('limit must be a positive integer');
+  }
+  return Math.min(limit, MAX_NOTIFICATION_LIMIT);
+}
+
+/**
  * Lists a merchant's notifications, newest first.
  *
  * `read` is deliberately not a filter: the drawer shows read and unread
@@ -155,7 +185,7 @@ export async function listNotifications(
   limit = 50,
   category?: NotificationCategory,
 ): Promise<Notification[]> {
-  const params: [number, number, ...string[]] = [merchantId, limit];
+  const params: [number, number, ...string[]] = [merchantId, normalizeNotificationLimit(limit)];
   let categoryClause = '';
   if (category) {
     params.push(category);

@@ -61,9 +61,13 @@ export async function POST(request: Request) {
   }
 
   const token = typeof body.token === 'string' ? body.token.trim() : '';
-  if (!/^\d{6}$/.test(token) && !/^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$/.test(token)) {
+  const isTotpCode = /^\d{6}$/.test(token);
+  const isBackupCode =
+    /^[A-Za-z2-7]{4}-[A-Za-z2-7]{4}-[A-Za-z2-7]{4}-[A-Za-z2-7]{4}$/.test(token) ||
+    /^[A-Za-z0-9]{4}-[A-Za-z0-9]{4,6}$/.test(token);
+  if (!isTotpCode && !isBackupCode) {
     return NextResponse.json(
-      { error: 'token must be a 6-digit code or a AAAA-BBBB backup code' },
+      { error: 'token must be a 6-digit code or a backup code (AAAA-BBBB-CCCC-DDDD)' },
       { status: 400 },
     );
   }
