@@ -178,6 +178,54 @@ describe('deliverDue — a sleeping host cannot stall the caller past the budget
     const elapsed = Date.now() - started;
     expect(elapsed).toBeLessThan(5_000);
   });
+
+  it('stops after one attempt when the signing key is invalid', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null, { status: 200 }));
+    const persistedUpdates: unknown[][] = [];
+    const query = vi.fn(async (sql: string, params?: unknown[]) => {
+      if (sql.includes("SET status = 'delivering'")) return { rowCount: 1, rows: [{ id: 1 }] };
+      if (sql.includes('FROM webhook_deliveries')) {
+        return {
+          rows: [
+            {
+              id: '1',
+              payment_tx_hash: 'a'.repeat(64),
+              url: 'https://merchant.example/hook',
+              payload: {
+                tx_hash: 'a'.repeat(64),
+                ledger: 1,
+                payer: 'G',
+                amount: '1',
+                asset: 'native',
+                ts: 't',
+                route: null,
+                method: null,
+              },
+              attempts: 0,
+              created_at: new Date(),
+            },
+          ],
+        };
+      }
+      if (sql.includes('UPDATE webhook_deliveries') && sql.includes('SET status = $2')) {
+        persistedUpdates.push(params ?? []);
+      }
+      return { rows: [], rowCount: 1 };
+    });
+
+    const result = await deliverDue({ query } as never, {
+      fetchImpl,
+      signingKey: 'invalid-short-key',
+      timeoutMs: 1_000,
+    });
+
+    expect(result).toEqual({ attempted: 1, delivered: 0, failed: 1, retried: 0 });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(persistedUpdates).toHaveLength(1);
+    expect(persistedUpdates[0]?.[1]).toBe('dead_letter');
+    expect(persistedUpdates[0]?.[2]).toBe(1);
+    expect(persistedUpdates[0]?.[5]).toBeNull();
+  });
 });
 
 describe('pendingDue — the lag signal a consumer fleet scales on (#165)', () => {

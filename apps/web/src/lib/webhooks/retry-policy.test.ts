@@ -20,6 +20,12 @@ describe('shouldRetry', () => {
     expect(shouldRetry(404, false)).toBe(false);
     expect(shouldRetry(499, false)).toBe(false);
   });
+
+  it('does not retry signing failures', () => {
+    expect(shouldRetry(null, false, true)).toBe(false);
+    expect(shouldRetry(null, true, true)).toBe(false);
+    expect(shouldRetry(500, false, true)).toBe(false);
+  });
 });
 
 describe('parseRetryAfter', () => {

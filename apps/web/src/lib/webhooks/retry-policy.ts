@@ -1,7 +1,12 @@
 import { logger } from '../log.ts';
 import { DELIVERY_WINDOW_MS, MAX_ATTEMPTS, MAX_BACKOFF_MS } from './constants.ts';
 
-export function shouldRetry(status: number | null, transportError: boolean): boolean {
+export function shouldRetry(
+  status: number | null,
+  transportError: boolean,
+  signingError = false,
+): boolean {
+  if (signingError) return false;
   if (transportError) return true;
   if (status === null) return true;
   if (status === 429) return true;
