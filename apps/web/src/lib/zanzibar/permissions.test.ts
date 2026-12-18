@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { SignJWT } from 'jose';
 
 const mocks = vi.hoisted(() => {
   const check = vi.fn(async (_object: string, _permission: string, _user: string) => false);
@@ -21,15 +22,29 @@ import { authorize, can } from './permissions';
 import { PERMISSIONS } from './schema';
 
 const MERCHANT = { id: 7 };
+const TEST_JWT_SECRET = 'test-zanzibar-permissions-jwt-secret';
 
-function requestWith(headers: Record<string, string> = {}) {
-  return new Request('http://localhost/api/roles', { headers });
+function requestWith(headers: Record<string, string> = {}, url = 'http://localhost/api/roles') {
+  return new Request(url, { headers });
+}
+
+async function signedSessionCookie(publicKey: string, secret = TEST_JWT_SECRET): Promise<string> {
+  const token = await new SignJWT({ publicKey, role: 'admin' })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setExpirationTime('1h')
+    .sign(new TextEncoder().encode(secret));
+  return `accensa_session=${token}`;
 }
 
 describe('authorize (#830)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('JWT_SECRET_KEY', TEST_JWT_SECRET);
     mocks.check.mockResolvedValue(true);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it('returns 400 for an unknown permission before touching the store', async () => {
@@ -60,28 +75,49 @@ describe('authorize (#830)', () => {
     expect(mocks.withMerchantClient).not.toHaveBeenCalled();
   });
 
-  it('extracts the subject from x-accensa-sub and normalizes it to a user ref', async () => {
+  it('refuses forged x-accensa-sub or Authorization headers without a session', async () => {
+    const forgedSub = await authorize(PERMISSIONS.VIEW_PAYMENTS, {
+      merchant: MERCHANT,
+      request: requestWith({ 'x-accensa-sub': 'u_attacker' }, 'http://localhost/api/receipts/1'),
+    });
+    const forgedBearer = await authorize(PERMISSIONS.VIEW_DASHBOARD, {
+      merchant: MERCHANT,
+      request: requestWith(
+        { authorization: 'Bearer u_attacker' },
+        'http://localhost/api/inventory/1',
+      ),
+    });
+    const badCookie = await authorize(PERMISSIONS.VIEW_PAYMENTS, {
+      merchant: MERCHANT,
+      request: requestWith({
+        'x-accensa-sub': 'u_attacker',
+        cookie: await signedSessionCookie('GWRONG', 'wrong-secret'),
+      }),
+    });
+
+    expect(forgedSub?.status).toBe(401);
+    expect(forgedBearer?.status).toBe(401);
+    expect(badCookie?.status).toBe(401);
+    expect(mocks.withMerchantClient).not.toHaveBeenCalled();
+  });
+
+  it('extracts the verified subject from the session cookie and ignores headers', async () => {
+    const cookie = await signedSessionCookie('GVERIFIED123');
     const res = await authorize(PERMISSIONS.VIEW_PAYMENTS, {
       merchant: MERCHANT,
-      request: requestWith({ 'x-accensa-sub': 'u_header' }),
+      request: requestWith({
+        cookie,
+        'x-accensa-sub': 'u_forged',
+        authorization: 'Bearer u_forged_bearer',
+      }),
     });
 
     expect(res).toBeNull();
     expect(mocks.withMerchantClient).toHaveBeenCalledWith(7, expect.any(Function));
-    expect(mocks.check).toHaveBeenCalledWith('merchant:7', 'view_payments', 'user:u_header');
+    expect(mocks.check).toHaveBeenCalledWith('merchant:7', 'view_payments', 'user:GVERIFIED123');
   });
 
-  it('extracts the subject from an Authorization bearer token', async () => {
-    const res = await authorize(PERMISSIONS.VIEW_DASHBOARD, {
-      merchant: MERCHANT,
-      request: requestWith({ authorization: 'Bearer u_bearer' }),
-    });
-
-    expect(res).toBeNull();
-    expect(mocks.check).toHaveBeenCalledWith('merchant:7', 'view_dashboard', 'user:u_bearer');
-  });
-
-  it('prefers an explicit subject and does not double-prefix a user ref', async () => {
+  it('prefers an explicit subject (cron) and does not double-prefix a user ref', async () => {
     const res = await authorize(PERMISSIONS.MANAGE_TEAM, {
       merchant: MERCHANT,
       subject: 'user:u_explicit',

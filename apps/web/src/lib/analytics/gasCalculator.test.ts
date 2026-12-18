@@ -173,6 +173,80 @@ describe('gasLogToCsv', () => {
     expect(csv.endsWith('\r\n')).toBe(true);
     expect(csv.split('\r\n').filter(Boolean)).toHaveLength(1);
   });
+
+  it('neutralizes formula prefixes in free-text cells and keeps fees numeric', () => {
+    const csv = gasLogToCsv([
+      entry('=CMD|"/C calc"!A0', 100n, '2026-09-01T10:00:00Z', '=1+1'),
+      entry('+2+3', 200n, '@2026-09-02T10:00:00Z', '-10'),
+      entry('-badhash', 300n, '+2026-09-03T10:00:00Z', '@SUM(A1:A2)'),
+      entry('@mention', 400n, '-2026-09-04T10:00:00Z', '+5.5'),
+    ]);
+
+    const lines = csv.split('\r\n').filter(Boolean);
+    expect(lines[0]).toBe('Transaction Hash,Ledger,Timestamp,Fee (stroops),Fee (XLM),Amount');
+    expect(lines).toHaveLength(5);
+
+    const parseRow = (line: string): string[] => {
+      const cells: string[] = [];
+      let current = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (inQuotes) {
+          if (ch === '"' && line[i + 1] === '"') {
+            current += '"';
+            i++;
+          } else if (ch === '"') {
+            inQuotes = false;
+          } else {
+            current += ch;
+          }
+        } else if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === ',') {
+          cells.push(current);
+          current = '';
+        } else {
+          current += ch;
+        }
+      }
+      cells.push(current);
+      return cells;
+    };
+
+    const row1 = parseRow(lines[1]!);
+    expect(row1).toEqual([
+      '\'=CMD|"/C calc"!A0',
+      '42',
+      '2026-09-01T10:00:00Z',
+      '100',
+      '0.0000100',
+      "'=1+1",
+    ]);
+
+    const row2 = parseRow(lines[2]!);
+    expect(row2).toEqual(["'+2+3", '42', "'@2026-09-02T10:00:00Z", '200', '0.0000200', "'-10"]);
+
+    const row3 = parseRow(lines[3]!);
+    expect(row3).toEqual([
+      "'-badhash",
+      '42',
+      "'+2026-09-03T10:00:00Z",
+      '300',
+      '0.0000300',
+      "'@SUM(A1:A2)",
+    ]);
+
+    const row4 = parseRow(lines[4]!);
+    expect(row4).toEqual([
+      "'@mention",
+      '42',
+      "'-2026-09-04T10:00:00Z",
+      '400',
+      '0.0000400',
+      "'+5.5",
+    ]);
+  });
 });
 
 describe('gasCsvFilename', () => {
