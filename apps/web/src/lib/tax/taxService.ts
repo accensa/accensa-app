@@ -26,7 +26,7 @@ function formatStroopsDecimal(stroops: bigint): string {
 
 function formatBpsAsPercent(bps: number): string {
   const whole = Math.trunc(bps / 100);
-  const frac = Math.abs(bps % 100).toString().padStart(2, '0');
+  const frac = String(Math.abs(bps % 100)).padStart(2, '0');
   return `${whole}.${frac}%`;
 }
 
