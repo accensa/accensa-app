@@ -1,5 +1,4 @@
 import React from 'react';
-// @ts-expect-error: @react-email/components lacks type definitions
 import { Html, Head, Preview, Body, Container, Section, Text, Link } from '@react-email/components';
 import { formatTimestamp } from '../src/lib/format-timestamp';
 import { receiptExplorerUrl } from './receipt-explorer-url';
