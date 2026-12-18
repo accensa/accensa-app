@@ -82,8 +82,15 @@ export interface DisputeResult {
  * Convert a 7-decimal Stellar amount string to stroops without floating point.
  */
 export function disputeAmountToStroops(amount: string): bigint {
+  if (!/^\d+(?:\.\d{1,7})?$/.test(amount)) {
+    throw new AccensaContractError('Invalid refund amount format');
+  }
   const [whole, fraction = ''] = amount.split('.');
-  return BigInt(whole) * 10_000_000n + BigInt((fraction + '0000000').slice(0, 7));
+  const stroops = BigInt(whole) * 10_000_000n + BigInt((fraction + '0000000').slice(0, 7));
+  if (stroops <= 0n) {
+    throw new AccensaContractError('Refund amount must be greater than zero');
+  }
+  return stroops;
 }
 
 /**
@@ -93,10 +100,10 @@ export function disputeAmountToStroops(amount: string): bigint {
  * reason (u32), description (String).
  */
 export function buildDisputeOperation(request: DisputeRequest, contractId: string): xdr.Operation {
-  const txHash = Buffer.from(request.txHash, 'hex');
-  if (txHash.length !== 32) {
+  if (!/^[0-9a-fA-F]{64}$/.test(request.txHash)) {
     throw new AccensaContractError('Invalid transaction hash format');
   }
+  const txHash = Buffer.from(request.txHash, 'hex');
 
   return new Contract(contractId).call(
     'dispute',

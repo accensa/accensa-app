@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { sendReceiptEmail, SendReceiptResult } from './index';
 
 const BASE_PROPS = {
@@ -8,9 +8,19 @@ const BASE_PROPS = {
   date: '2026-03-04T23:20:00.000Z' as const,
 };
 
-afterEach(() => {
+const ORIGINAL_RESEND_API_KEY = process.env.RESEND_API_KEY;
+const ORIGINAL_RESEND_FROM = process.env.RESEND_FROM;
+
+beforeEach(() => {
   delete process.env.RESEND_API_KEY;
   delete process.env.RESEND_FROM;
+});
+
+afterEach(() => {
+  if (ORIGINAL_RESEND_API_KEY === undefined) delete process.env.RESEND_API_KEY;
+  else process.env.RESEND_API_KEY = ORIGINAL_RESEND_API_KEY;
+  if (ORIGINAL_RESEND_FROM === undefined) delete process.env.RESEND_FROM;
+  else process.env.RESEND_FROM = ORIGINAL_RESEND_FROM;
 });
 
 describe('sendReceiptEmail delivery status', () => {
