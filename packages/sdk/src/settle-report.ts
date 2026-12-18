@@ -15,9 +15,9 @@ import type { Settlement } from '../settlement';
 /** Path the Accensa app exposes for merchant-reported route attribution. */
 export const SETTLE_ENDPOINT = '/api/hook/settle';
 
-/** The full settle URL for an indexer base URL, tolerating a trailing slash. */
+/** The full settle URL for an indexer base URL, tolerating any run of trailing slashes. */
 export function settleEndpointUrl(indexerUrl: string): string {
-  return `${indexerUrl.replace(/\/$/, '')}${SETTLE_ENDPOINT}`;
+  return `${indexerUrl.replace(/\/+$/, '')}${SETTLE_ENDPOINT}`;
 }
 
 /**
