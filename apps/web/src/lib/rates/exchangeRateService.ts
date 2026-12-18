@@ -10,7 +10,16 @@ export interface ExchangeRateSnapshot {
   stale?: boolean;
 }
 
-const CACHE_TTL_MS = 60_000;
+/** Freshness window (1 minute) during which a cached snapshot is returned without re-fetching. */
+export const CACHE_TTL_MS = 60_000;
+
+/**
+ * Maximum age (15 minutes) for returning a cached exchange-rate snapshot with `stale: true`
+ * when all upstream rate providers fail. Snapshots older than this bound are rejected so
+ * fiat prices are never derived from hours-old or day-old rates.
+ */
+export const MAX_STALE_AGE_MS = 15 * 60_000;
+
 let cachedSnapshot: ExchangeRateSnapshot | null = null;
 
 function positiveNumber(value: unknown): number | null {
@@ -98,7 +107,15 @@ export async function getExchangeRates(
     }
   }
 
-  if (cachedSnapshot) return { ...cachedSnapshot, stale: true };
+  if (cachedSnapshot) {
+    const snapshotAgeMs = now - Date.parse(cachedSnapshot.fetchedAt);
+    if (Number.isFinite(snapshotAgeMs) && snapshotAgeMs <= MAX_STALE_AGE_MS) {
+      return { ...cachedSnapshot, stale: true };
+    }
+    throw new Error(
+      `Exchange rate providers are unavailable and the cached snapshot exceeds the maximum age of ${MAX_STALE_AGE_MS}ms`,
+    );
+  }
   throw new Error('Exchange rate providers are unavailable and no cached snapshot exists');
 }
 

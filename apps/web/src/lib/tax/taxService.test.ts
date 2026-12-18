@@ -3,6 +3,7 @@ import {
   calculateTax,
   lookupUSStateByPostalCode,
   EU_VAT_RATES,
+  UnknownTaxJurisdictionError,
   US_STATE_RATES,
 } from './taxService';
 
@@ -147,6 +148,53 @@ describe('taxService', () => {
       expect(result.rate).toBe(0.19);
       expect(result.amount).toBe(19.0);
       expect(result.jurisdiction).toBe('EU-DE');
+    });
+
+    it('throws UnknownTaxJurisdictionError for a US ZIP outside US_STATE_RATES', () => {
+      expect(() =>
+        calculateTax({
+          subtotal: 100,
+          country: 'US',
+          postalCode: '02134',
+          rule: { type: 'US_STATE' },
+        }),
+      ).toThrow(UnknownTaxJurisdictionError);
+
+      expect(() =>
+        calculateTax({
+          subtotal: 100,
+          country: 'US',
+          postalCode: '80202',
+        }),
+      ).toThrow(/US_STATE_RATES/);
+    });
+
+    it('uses a merchant-supplied standardRate for an unknown US state', () => {
+      const result = calculateTax({
+        subtotal: 100,
+        country: 'US',
+        postalCode: '02134',
+        rule: { type: 'US_STATE', standardRate: 0.0625 },
+      });
+
+      expect(result.rate).toBe(0.0625);
+      expect(result.amount).toBe(6.25);
+      expect(result.totalWithTax).toBe(106.25);
+      expect(result.jurisdiction).toBe('US-CUSTOM');
+    });
+
+    it('preserves the exempt path for a US ZIP outside US_STATE_RATES', () => {
+      const result = calculateTax({
+        subtotal: 100,
+        country: 'US',
+        postalCode: '02134',
+        classification: 'exempt',
+        rule: { type: 'US_STATE' },
+      });
+
+      expect(result.rate).toBe(0);
+      expect(result.amount).toBe(0);
+      expect(result.totalWithTax).toBe(100);
     });
   });
 
