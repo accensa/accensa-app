@@ -126,9 +126,23 @@ export async function verifyToken(
   }
 }
 
+function normalizeMerchantClaim(value: unknown): string | null {
+  if (typeof value === 'string') {
+    return value.length > 0 ? value : null;
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
+  return null;
+}
+
 /**
  * Extract merchant ID from a verified token.
+ *
+ * Prefers `merchantId` and falls back to `sub`. Accepts non-empty strings
+ * verbatim and converts finite numbers to their base-10 string form; empty
+ * strings, non-finite numbers, and other claim types are treated as absent.
  */
 export function extractMerchantId(payload: Record<string, unknown>): string | null {
-  return (payload.merchantId as string) ?? (payload.sub as string) ?? null;
+  return normalizeMerchantClaim(payload.merchantId) ?? normalizeMerchantClaim(payload.sub);
 }
