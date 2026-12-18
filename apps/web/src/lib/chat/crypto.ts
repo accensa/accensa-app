@@ -1,17 +1,39 @@
 /**
- * End-to-end encryption primitives for the merchant support chat.
+ * Encryption primitives for the merchant support chat.
  *
- * No chat SDK is required: the key is derived from the merchant's Stellar
- * wallet address (the same identity the rest of the dashboard uses) and
- * messages are sealed with AES-256-GCM via the platform Web Crypto API.
- * Nothing but ciphertext ever reaches storage.
+ * Keys are derived with PBKDF2-HMAC-SHA256 from secret material held by the
+ * merchant — such as a deterministic Ed25519 signature produced by the
+ * merchant's Stellar wallet signing key over {@link buildKeyDerivationChallenge}
+ * — combined with a per-session random salt stored alongside the session
+ * transcript. Messages are sealed with AES-256-GCM via the platform Web Crypto
+ * API using a fresh 96-bit nonce per message.
+ *
+ * Public Stellar addresses (`G...`, `C...`, `M...`) are published on chain and
+ * are explicitly rejected as key material: knowing the address and the stored
+ * salt must never be enough to recover the key.
+ *
+ * Threat model:
+ * - Defends against passive storage compromise (reading persisted ciphertext,
+ *   IVs, salt, and public merchant address without the merchant's signing key
+ *   or secret material) and ciphertext/IV tampering (AES-GCM authentication).
+ * - Does not defend against active XSS or a compromised browser runtime while
+ *   the session is unlocked, or a compromised wallet signing key.
  */
 
 /** PBKDF2 iteration count (OWASP recommendation for PBKDF2-HMAC-SHA256). */
 export const PBKDF2_ITERATIONS = 310_000;
 
+/** Domain-separation prefix for wallet-signed chat key derivation challenges. */
+export const CHAT_KEY_DOMAIN = 'accensa:support-chat:key:v1';
+
 /** AES-GCM recommended nonce length in bytes. */
 const IV_LENGTH = 12;
+
+/** Matches public on-chain Stellar StrKey addresses (account G, contract C, muxed M). */
+const PUBLIC_STELLAR_ADDRESS_RE = /^(?:[GC][A-Z2-7]{55}|M[A-Z2-7]{68})$/;
+
+/** Secret input for chat key derivation (e.g. a wallet signature or merchant secret). */
+export type KeySecretMaterial = string | Uint8Array<ArrayBuffer>;
 
 export function randomBytes(length: number): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(length);
@@ -32,25 +54,63 @@ export function fromBase64(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+/** Returns true when `value` is a public on-chain Stellar StrKey address. */
+export function isPublicStellarAddress(value: string): boolean {
+  return PUBLIC_STELLAR_ADDRESS_RE.test(value.trim());
+}
+
 /**
- * Derives a 256-bit AES-GCM key from a wallet address and a per-session salt.
+ * Builds the domain-separated challenge a merchant signs with their Stellar
+ * wallet signing key (deterministic Ed25519) to obtain secret key material
+ * that is never published on chain.
+ */
+export function buildKeyDerivationChallenge(merchantAddress: string, salt: Uint8Array): string {
+  return `${CHAT_KEY_DOMAIN}:${merchantAddress}:${toBase64(salt)}`;
+}
+
+function normalizeSecretMaterial(secretMaterial: KeySecretMaterial): Uint8Array<ArrayBuffer> {
+  if (typeof secretMaterial === 'string') {
+    if (secretMaterial.trim().length === 0) {
+      throw new Error('Chat key derivation requires non-empty secret material');
+    }
+    if (isPublicStellarAddress(secretMaterial)) {
+      throw new Error(
+        'Refusing to derive chat key from a public Stellar address; provide a wallet signature or merchant-held secret',
+      );
+    }
+    return new TextEncoder().encode(secretMaterial);
+  }
+
+  if (secretMaterial.byteLength === 0) {
+    throw new Error('Chat key derivation requires non-empty secret material');
+  }
+  if (
+    (secretMaterial.byteLength === 56 || secretMaterial.byteLength === 69) &&
+    isPublicStellarAddress(new TextDecoder().decode(secretMaterial))
+  ) {
+    throw new Error(
+      'Refusing to derive chat key from a public Stellar address; provide a wallet signature or merchant-held secret',
+    );
+  }
+  return secretMaterial;
+}
+
+/**
+ * Derives a non-extractable 256-bit AES-GCM key from merchant-held secret
+ * material (such as a deterministic wallet signature over
+ * {@link buildKeyDerivationChallenge}) and a per-session salt.
  *
- * Deterministic for a given (address, salt) pair, so the same merchant wallet
- * always unlocks the same conversation while a fresh salt keeps conversations
- * independent.
+ * Deterministic for a given (secretMaterial, salt) pair so the same merchant
+ * secret unlocks the same conversation while a fresh per-session salt keeps
+ * conversations independent. Public Stellar addresses are rejected.
  */
 export async function deriveKey(
-  walletAddress: string,
+  secretMaterial: KeySecretMaterial,
   salt: Uint8Array<ArrayBuffer>,
   iterations: number = PBKDF2_ITERATIONS,
 ): Promise<CryptoKey> {
-  const material = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(walletAddress),
-    'PBKDF2',
-    false,
-    ['deriveKey'],
-  );
+  const raw = normalizeSecretMaterial(secretMaterial);
+  const material = await crypto.subtle.importKey('raw', raw, 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey(
     { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
     material,

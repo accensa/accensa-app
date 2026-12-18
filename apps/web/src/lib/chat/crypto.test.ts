@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  buildKeyDerivationChallenge,
+  CHAT_KEY_DOMAIN,
   decryptPayload,
   deriveKey,
   encryptPayload,
   fromBase64,
+  isPublicStellarAddress,
   randomBytes,
   toBase64,
 } from './crypto';
@@ -68,15 +71,35 @@ describe('apps/web/src/lib/chat/crypto', () => {
     });
   });
 
+  describe('isPublicStellarAddress and buildKeyDerivationChallenge', () => {
+    it('identifies public on-chain Stellar addresses', () => {
+      const account = 'GB3D5455X67U5P6W4R737OHGNDR236W254Q5K7R3Q4C6K2L2B2J3X4Y5';
+      const contract = 'CB3D5455X67U5P6W4R737OHGNDR236W254Q5K7R3Q4C6K2L2B2J3X4Y5';
+      const muxed = 'MB3D5455X67U5P6W4R737OHGNDR236W254Q5K7R3Q4C6K2L2B2J3X4Y5AAAAAAAAAAAAB';
+      expect(isPublicStellarAddress(account)).toBe(true);
+      expect(isPublicStellarAddress(contract)).toBe(true);
+      expect(isPublicStellarAddress(muxed)).toBe(true);
+      expect(isPublicStellarAddress(toBase64(randomBytes(64)))).toBe(false);
+    });
+
+    it('builds a domain-separated challenge bound to address and salt', () => {
+      const address = 'GB3D5455X67U5P6W4R737OHGNDR236W254Q5K7R3Q4C6K2L2B2J3X4Y5';
+      const salt = new Uint8Array([1, 2, 3, 4]);
+      const challenge = buildKeyDerivationChallenge(address, salt);
+      expect(challenge).toBe(`${CHAT_KEY_DOMAIN}:${address}:${toBase64(salt)}`);
+    });
+  });
+
   describe('deriveKey', () => {
-    const testAddress1 = 'GB3D5455X67U5P6W4R737OHGNDR236W254Q5K7R3Q4C6K2L2B2J3X4Y5';
-    const testAddress2 = 'GA2C5455X67U5P6W4R737OHGNDR236W254Q5K7R3Q4C6K2L2B2J3X4Y6';
+    const publicAddress = 'GB3D5455X67U5P6W4R737OHGNDR236W254Q5K7R3Q4C6K2L2B2J3X4Y5';
+    const walletSignature1 = randomBytes(64);
+    const walletSignature2 = randomBytes(64);
     const testSalt1 = randomBytes(16);
     const testSalt2 = randomBytes(16);
     const fastIterations = 1000;
 
-    it('produces valid CryptoKey with expected properties', async () => {
-      const key = await deriveKey(testAddress1, testSalt1, fastIterations);
+    it('produces valid CryptoKey with expected properties from secret bytes', async () => {
+      const key = await deriveKey(walletSignature1, testSalt1, fastIterations);
       expect(key).toBeDefined();
       expect(key.type).toBe('secret');
       expect(key.extractable).toBe(false);
@@ -85,9 +108,9 @@ describe('apps/web/src/lib/chat/crypto', () => {
       expect(key.usages).toEqual(expect.arrayContaining(['encrypt', 'decrypt']));
     });
 
-    it('produces identical keys deterministically for identical inputs', async () => {
-      const key1 = await deriveKey(testAddress1, testSalt1, fastIterations);
-      const key2 = await deriveKey(testAddress1, testSalt1, fastIterations);
+    it('produces identical keys deterministically for identical secret and salt', async () => {
+      const key1 = await deriveKey(walletSignature1, testSalt1, fastIterations);
+      const key2 = await deriveKey(walletSignature1, testSalt1, fastIterations);
 
       const plaintext = 'deterministic key verification payload';
       const encrypted = await encryptPayload(key1, plaintext);
@@ -95,20 +118,64 @@ describe('apps/web/src/lib/chat/crypto', () => {
       expect(decrypted).toBe(plaintext);
     });
 
-    it('produces differing keys for differing addresses', async () => {
-      const key1 = await deriveKey(testAddress1, testSalt1, fastIterations);
-      const key2 = await deriveKey(testAddress2, testSalt1, fastIterations);
+    it('produces differing keys for differing secret material', async () => {
+      const key1 = await deriveKey(walletSignature1, testSalt1, fastIterations);
+      const key2 = await deriveKey(walletSignature2, testSalt1, fastIterations);
 
       const encrypted = await encryptPayload(key1, 'secret message');
       await expect(decryptPayload(key2, encrypted)).rejects.toThrow();
     });
 
     it('produces differing keys for differing salts', async () => {
-      const key1 = await deriveKey(testAddress1, testSalt1, fastIterations);
-      const key2 = await deriveKey(testAddress1, testSalt2, fastIterations);
+      const key1 = await deriveKey(walletSignature1, testSalt1, fastIterations);
+      const key2 = await deriveKey(walletSignature1, testSalt2, fastIterations);
 
       const encrypted = await encryptPayload(key1, 'secret message');
       await expect(decryptPayload(key2, encrypted)).rejects.toThrow();
+    });
+
+    it('rejects public on-chain Stellar addresses and empty key material', async () => {
+      await expect(deriveKey(publicAddress, testSalt1, fastIterations)).rejects.toThrow(
+        /public Stellar address/i,
+      );
+      await expect(
+        deriveKey(new TextEncoder().encode(publicAddress), testSalt1, fastIterations),
+      ).rejects.toThrow(/public Stellar address/i);
+      await expect(deriveKey('', testSalt1, fastIterations)).rejects.toThrow(/non-empty/i);
+      await expect(deriveKey(new Uint8Array(0), testSalt1, fastIterations)).rejects.toThrow(
+        /non-empty/i,
+      );
+    });
+
+    it('proves knowing the public address and salt is not enough to decrypt', async () => {
+      const salt = randomBytes(16);
+      const challenge = buildKeyDerivationChallenge(publicAddress, salt);
+      // Simulated deterministic Ed25519 signature held only by the merchant's wallet signing key.
+      const merchantSignature = randomBytes(64);
+      const merchantKey = await deriveKey(merchantSignature, salt, fastIterations);
+      const encrypted = await encryptPayload(merchantKey, 'confidential dispute details');
+
+      // An attacker with storage access knows both publicAddress and salt (and the challenge).
+      await expect(deriveKey(publicAddress, salt, fastIterations)).rejects.toThrow();
+
+      // Even running PBKDF2 directly with the public address or challenge cannot decrypt.
+      const addr = new TextEncoder().encode(publicAddress);
+      const raw = await crypto.subtle.importKey('raw', addr, 'PBKDF2', false, ['deriveKey']);
+      const rawAddressKey = await crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt, iterations: fastIterations, hash: 'SHA-256' },
+        raw,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['decrypt'],
+      );
+      await expect(decryptPayload(rawAddressKey, encrypted)).rejects.toThrow();
+
+      const challengeKey = await deriveKey(challenge, salt, fastIterations);
+      await expect(decryptPayload(challengeKey, encrypted)).rejects.toThrow();
+
+      // Holding the merchant signature + salt decrypts cleanly.
+      const recoveredKey = await deriveKey(merchantSignature, salt, fastIterations);
+      expect(await decryptPayload(recoveredKey, encrypted)).toBe('confidential dispute details');
     });
   });
 
@@ -117,11 +184,7 @@ describe('apps/web/src/lib/chat/crypto', () => {
     let key: CryptoKey;
 
     beforeEach(async () => {
-      key = await deriveKey(
-        'GB3D5455X67U5P6W4R737OHGNDR236W254Q5K7R3Q4C6K2L2B2J3X4Y5',
-        randomBytes(16),
-        fastIterations,
-      );
+      key = await deriveKey(randomBytes(64), randomBytes(16), fastIterations);
     });
 
     it('successfully roundtrips plain ASCII text', async () => {

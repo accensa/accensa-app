@@ -241,15 +241,20 @@ export function formatFeeToVolumeRatio(ratio: number | null): string {
 }
 
 /**
- * What a traditional card processor (2.9% + 30¢) would have charged on the
- * same settled volume — the comparison that makes the gas figure meaningful.
+ * What a traditional card processor (2.9% + 30¢ per transaction) would have
+ * charged on the same settled volume and transaction count — the comparison
+ * that makes the gas figure meaningful.
  *
  * Computed locally rather than imported from the savings calculator so this
  * module stays self-contained.
  */
-export function traditionalCardFeeForVolume(volumeStroops: bigint): bigint {
+export function traditionalCardFeeForVolume(volumeStroops: bigint, transactionCount = 1): bigint {
+  if (!Number.isInteger(transactionCount) || transactionCount < 0) {
+    throw new RangeError('GasCalculator: transactionCount must be a non-negative integer');
+  }
   const variable = (volumeStroops * 29n) / 1000n;
-  return variable + 3_000_000n; // 30¢ in stroops
+  const fixed = 3_000_000n * BigInt(transactionCount); // 30¢ in stroops per transaction
+  return variable + fixed;
 }
 
 /** CSV header row for the gas expenditure log. */
