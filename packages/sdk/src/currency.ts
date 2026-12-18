@@ -12,7 +12,9 @@
  *   parseAssetCode('EURC:GDXE...');               // "EURC"
  */
 
-import { fromStroops, toStroops } from './price-formatter';
+import { fromStroops, parseAssetCode, toStroops } from './price-formatter';
+
+export { parseAssetCode, UNKNOWN_ASSET_CODE } from './price-formatter';
 
 /** Default decimal precision for Stellar native asset (XLM). */
 export const XLM_DECIMALS = 7;
