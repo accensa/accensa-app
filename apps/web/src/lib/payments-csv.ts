@@ -64,7 +64,7 @@ const FORMULA_PREFIX = /^[=+\-@\t\r]/;
  * Only applied to free-text fields. Numeric columns are left alone, because a
  * negative amount legitimately starts with `-` and has to stay a number.
  */
-function neutralizeFormula(value: string): string {
+export function neutralizeFormula(value: string): string {
   return FORMULA_PREFIX.test(value) ? `'${value}` : value;
 }
 

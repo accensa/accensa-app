@@ -5,7 +5,8 @@ import { POST } from './route';
 const TEST_SECRET = 'totp-verify-route-test-secret';
 const MERCHANT = { id: 42, address: 'GABC' };
 const CODE = '123456';
-const BACKUP = 'ABCD-1234';
+const BACKUP = 'ABCD-EFGH-IJKL-MNOP';
+const LEGACY_BACKUP = 'ABCD-1234';
 
 const m = vi.hoisted(() => ({
   withClient: vi.fn(),
@@ -141,7 +142,7 @@ describe('/api/auth/totp/verify POST', () => {
         const cookie = await mintSessionCookie();
         const res = await post(body, { cookie });
         expect(res.status).toBe(400);
-        expect((await res.json()).error).toMatch(/6-digit code or a AAAA-BBBB backup code/);
+        expect((await res.json()).error).toMatch(/6-digit code or a backup code/);
         expect(m.checkTotpRateLimit).not.toHaveBeenCalled();
       },
     );
@@ -267,6 +268,15 @@ describe('/api/auth/totp/verify POST', () => {
         expiresInMs: 120000,
       });
       expect(m.clearTotpAttempts).toHaveBeenCalledWith(MERCHANT.id);
+    });
+
+    it('accepts a legacy backup code format during migration', async () => {
+      m.verifyTotpToken.mockReturnValue(false);
+      m.redeemBackupCode.mockResolvedValue(true);
+      const cookie = await mintSessionCookie();
+      const res = await post({ token: LEGACY_BACKUP }, { cookie });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ success: true, codeUsed: 'backup' });
     });
 
     it('returns 401 when neither a TOTP nor a backup code matches', async () => {

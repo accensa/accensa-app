@@ -18,7 +18,7 @@
  * from transaction receipts, the parser accepts it directly.
  */
 
-import { CSV_BOM, toCsvRow } from '@/lib/payments-csv';
+import { CSV_BOM, neutralizeFormula, toCsvRow } from '@/lib/payments-csv';
 import { fromStroops, toStroops } from '@/lib/money';
 
 /** Stellar network base fee per operation: 100 stroops = 0.00001 XLM. */
@@ -272,12 +272,12 @@ const GAS_CSV_HEADERS = [
 export function gasLogToCsv(entries: GasFeeLogEntry[]): string {
   const rows = entries.map((entry) =>
     toCsvRow([
-      entry.txHash,
+      neutralizeFormula(entry.txHash),
       entry.ledger === null ? '' : String(entry.ledger),
-      entry.timestamp,
+      neutralizeFormula(entry.timestamp),
       entry.feeStroops.toString(),
       stroopsToXlm(entry.feeStroops),
-      entry.amount ?? '',
+      neutralizeFormula(entry.amount ?? ''),
     ]),
   );
   return [toCsvRow(GAS_CSV_HEADERS), ...rows].join('\r\n') + '\r\n';

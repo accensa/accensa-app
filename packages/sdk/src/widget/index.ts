@@ -107,7 +107,7 @@ export function sendToWidget(
   timeout: number = 5000,
 ): Promise<WidgetMessage> {
   return new Promise((resolve, reject) => {
-    const id = `host_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    const id = `host_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
     const messageWithId = { ...message, id };
 
     const handler = (event: MessageEvent<WidgetMessage>) => {

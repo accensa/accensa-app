@@ -27,6 +27,7 @@ To make migration order unambiguous, deterministic, and self-documenting, the fi
 | `009_multi_store_organizations.sql`       | `013_multi_store_organizations.sql`       | Creates `merchant_stores`, `merchant_api_keys`, and `merchant_catalog_items`.                   |
 | —                                         | `014_payment_fee_stroops.sql`             | Adds nullable `fee_stroops` to `payments` for observed network fees.                            |
 | —                                         | `015_sync_events_merchant_id_int.sql`     | Migrates any legacy UUID `sync_events.merchant_id` column to `INT` referencing `merchants(id)`. |
+| —                                         | `016_notifications.sql`                   | Creates `notifications` table and its merchant indexes.                                         |
 
 ## Invariant Enforcement
 

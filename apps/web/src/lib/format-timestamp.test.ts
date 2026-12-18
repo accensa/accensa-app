@@ -105,4 +105,11 @@ describe('getTimezoneAbbr', () => {
   it('returns the timezone parameter for invalid timezones', () => {
     expect(getTimezoneAbbr('Invalid/Zone')).toBe('Invalid/Zone');
   });
+
+  it('uses the displayed date for the abbreviation', () => {
+    const winter = new Date('2026-01-15T12:00:00.000Z');
+    const summer = new Date('2026-07-15T12:00:00.000Z');
+    expect(getTimezoneAbbr('America/New_York', winter)).toBe('EST');
+    expect(getTimezoneAbbr('America/New_York', summer)).toBe('EDT');
+  });
 });

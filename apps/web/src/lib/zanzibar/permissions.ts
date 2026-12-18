@@ -13,6 +13,7 @@
  * guards edge functions.
  */
 import { NextRequest, NextResponse } from 'next/server';
+import { sessionFromRequest } from '@/lib/auth/request-session';
 import { withMerchantClient } from '@/lib/db';
 import { zanzibarClient, objectOf } from './store';
 import { permissionOf, type WildcardPermission } from './schema';
@@ -21,9 +22,15 @@ export type AuthzResult = NextResponse | null;
 
 /**
  * Checks that the request's merchant grants `permission` to `subject`
- * (a `user:<id>` ref, normally taken from the JWT's sub).
+ * (a `user:<id>` ref, derived from the verified `accensa_session` JWT cookie).
  *
- * `apps/web/src/proxy.ts` forwards `x-accensa-merchant`/`x-accensa-role` only for requests that pass session verification, while public paths such as `/api/auth`, `/api/verify`, `/api/hook/`, `/api/receipts/`, `/api/inventory/` and `/api/status` are exempted. The subject comes from the session (`x-accensa-sub`). A caller that bypasses the proxy (e.g. a cron) should pass an explicit merchant id and subject.
+ * Request headers such as `x-accensa-sub` or `Authorization` are never trusted
+ * here because public paths (e.g. `/api/auth`, `/api/verify`, `/api/hook/`,
+ * `/api/receipts/`, `/api/inventory/`, `/api/status`) bypass the proxy's
+ * session gate. When `opts.subject` is omitted, the subject is resolved by
+ * cryptographically verifying the `accensa_session` cookie via
+ * `sessionFromRequest`. Non-HTTP callers (such as cron jobs) may still pass an
+ * explicit `subject` alongside `merchant`.
  */
 export async function authorize(
   permission: WildcardPermission | string,
@@ -43,11 +50,14 @@ export async function authorize(
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  let subject = opts.subject;
+  let subject = opts.subject?.trim() || null;
   if (!subject && opts.request) {
-    const headers = opts.request.headers;
-    subject =
-      headers.get('x-accensa-sub') ?? headers.get('authorization')?.replace(/^Bearer\s+/, '');
+    try {
+      const session = await sessionFromRequest(opts.request);
+      subject = session?.publicKey ?? null;
+    } catch {
+      subject = null;
+    }
   }
   if (!subject) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

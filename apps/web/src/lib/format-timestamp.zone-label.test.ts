@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { formatTimestamp } from './format-timestamp';
 
 /**
@@ -29,5 +29,28 @@ describe('formatTimestamp zone label', () => {
     const result = formatTimestamp(winter, 'Europe/Nowhere');
     expect(result).toBe(formatTimestamp(winter, 'UTC'));
     expect(result).toMatch(/UTC$/);
+  });
+
+  it('falls back for Mars/Phobos and an empty zone without throwing', () => {
+    const mars = formatTimestamp(winter, 'Mars/Phobos');
+    expect(mars).toBe(formatTimestamp(winter, 'UTC'));
+    const empty = formatTimestamp(winter, '');
+    expect(empty).toBe(formatTimestamp(winter, 'UTC'));
+  });
+
+  it('keeps a valid zone unchanged', () => {
+    expect(formatTimestamp(winter, 'America/New_York')).toMatch(/EST$/);
+  });
+
+  it('warns once for repeated invalid zones', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      formatTimestamp(winter, 'Invalid/Repeated');
+      formatTimestamp(winter, 'Invalid/Repeated');
+      formatTimestamp(winter, 'Invalid/Repeated');
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

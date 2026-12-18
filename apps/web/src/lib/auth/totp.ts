@@ -4,6 +4,7 @@ import {
   createHmac,
   createCipheriv,
   createDecipheriv,
+  scryptSync,
   timingSafeEqual,
 } from 'crypto';
 import type { Client } from 'pg';
@@ -22,8 +23,9 @@ import type { Client } from 'pg';
  * subkey of the deployment's existing `JWT_SECRET_KEY`: a database leak alone
  * (a SQL injection, a leaked dump) does not yield usable secrets, and no new
  * environment variable is required. Backup codes, by contrast, are checked
- * hash-style (they are redeemed, not fed to an HMAC), so only their SHA-256
- * digests are ever stored.
+ * hash-style (they are redeemed, not fed to an HMAC), so only salted scrypt
+ * digests are stored for new enrollments (legacy unsalted SHA-256 digests
+ * remain redeemable until consumed or regenerated).
  */
 
 export interface TotpConfig {
@@ -48,6 +50,15 @@ const STEP_MS = 30_000;
 const CODE_DIGITS = 6;
 /** Steps of clock skew tolerated either side of the server's current step. */
 const ALLOWED_DRIFT = 1n;
+
+/** 10 random bytes = 80 bits of entropy, encoded as 16 Base32 characters. */
+const BACKUP_CODE_BYTES = 10;
+const BACKUP_CODE_GROUP_SIZE = 4;
+const BACKUP_HASH_PREFIX = 'scrypt:v1';
+const BACKUP_SCRYPT_SALT_BYTES = 16;
+const BACKUP_SCRYPT_KEY_LEN = 32;
+const BACKUP_SCRYPT_OPTIONS = { N: 16_384, r: 8, p: 1 } as const;
+const LEGACY_SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 
 function jwtDerivedKey(): Buffer {
   const secretKey = process.env.JWT_SECRET_KEY;
@@ -82,9 +93,7 @@ export function decryptTotpSecret(stored: string): string {
   ]).toString('utf8');
 }
 
-/** Rough entropy: 20 random bytes → 32 base32 chars, the authenticator norm. */
-export function generateBase32Secret(): string {
-  const bytes = randomBytes(20);
+function base32Encode(bytes: Buffer): string {
   let bits = 0;
   let value = 0;
   let out = '';
@@ -98,6 +107,11 @@ export function generateBase32Secret(): string {
   }
   if (bits > 0) out += BASE32_ALPHABET[(value << (5 - bits)) & 31];
   return out;
+}
+
+/** Rough entropy: 20 random bytes → 32 base32 chars, the authenticator norm. */
+export function generateBase32Secret(): string {
+  return base32Encode(randomBytes(20));
 }
 
 /**
@@ -203,14 +217,26 @@ export function verifyTotpToken(token: string, secret: string, at: number = Date
   return false;
 }
 
-/** Generates single-use recovery codes in the AAAA-BBBB form. */
+/**
+ * Generates single-use recovery codes with 80 bits of entropy (10 random bytes
+ * encoded as 16 RFC 4648 Base32 characters in four 4-char groups:
+ * `AAAA-BBBB-CCCC-DDDD`).
+ */
 export function generateBackupCodes(count = 10): string[] {
   const codes: string[] = [];
   for (let i = 0; i < count; i++) {
-    const raw = randomBytes(5).toString('hex').toUpperCase();
-    codes.push(`${raw.slice(0, 4)}-${raw.slice(4)}`);
+    const raw = base32Encode(randomBytes(BACKUP_CODE_BYTES));
+    const groups: string[] = [];
+    for (let pos = 0; pos < raw.length; pos += BACKUP_CODE_GROUP_SIZE) {
+      groups.push(raw.slice(pos, pos + BACKUP_CODE_GROUP_SIZE));
+    }
+    codes.push(groups.join('-'));
   }
   return codes;
+}
+
+function canonicaliseBackupCode(code: string): string {
+  return code.trim().toUpperCase();
 }
 
 /** Hashes a batch of backup codes for storage. */
@@ -218,9 +244,56 @@ export function hashBackupCodes(codes: string[]): string[] {
   return codes.map((c) => hashBackupCode(c));
 }
 
-/** SHA-256 hex of a canonicalised backup code — the only stored form. */
+/**
+ * Salted scrypt digest of a canonicalised backup code (`scrypt:v1:<saltHex>:<dkHex>`).
+ * Memory-hard and uniquely salted per code so a leaked database cannot be
+ * attacked with fast unsalted hashing or rainbow tables.
+ */
 export function hashBackupCode(code: string): string {
-  return createHash('sha256').update(code.trim().toUpperCase(), 'utf8').digest('hex');
+  const canonical = canonicaliseBackupCode(code);
+  const salt = randomBytes(BACKUP_SCRYPT_SALT_BYTES);
+  const derived = scryptSync(canonical, salt, BACKUP_SCRYPT_KEY_LEN, BACKUP_SCRYPT_OPTIONS);
+  return `${BACKUP_HASH_PREFIX}:${salt.toString('hex')}:${derived.toString('hex')}`;
+}
+
+/**
+ * Verifies a submitted backup code against a stored digest using constant-time
+ * comparison. Supports both current salted `scrypt:v1:` hashes and legacy
+ * unsalted 64-hex-char SHA-256 hashes so codes issued before the entropy/hash
+ * upgrade keep redeeming until consumed or regenerated.
+ */
+export function verifyBackupCodeHash(code: string, storedHash: string): boolean {
+  const canonical = canonicaliseBackupCode(code);
+
+  if (storedHash.startsWith(`${BACKUP_HASH_PREFIX}:`)) {
+    const parts = storedHash.split(':');
+    if (parts.length !== 4) return false;
+    const saltHex = parts[2];
+    const dkHex = parts[3];
+    if (
+      !saltHex ||
+      !dkHex ||
+      saltHex.length !== BACKUP_SCRYPT_SALT_BYTES * 2 ||
+      dkHex.length !== BACKUP_SCRYPT_KEY_LEN * 2 ||
+      !/^[0-9a-f]+$/.test(saltHex) ||
+      !/^[0-9a-f]+$/.test(dkHex)
+    ) {
+      return false;
+    }
+    const salt = Buffer.from(saltHex, 'hex');
+    const expected = Buffer.from(dkHex, 'hex');
+    const actual = scryptSync(canonical, salt, BACKUP_SCRYPT_KEY_LEN, BACKUP_SCRYPT_OPTIONS);
+    return actual.length === expected.length && timingSafeEqual(actual, expected);
+  }
+
+  // Legacy migration path: 40-bit hex codes stored as bare SHA-256 hex digests.
+  if (LEGACY_SHA256_HEX_RE.test(storedHash)) {
+    const expected = Buffer.from(storedHash, 'hex');
+    const actual = createHash('sha256').update(canonical, 'utf8').digest();
+    return actual.length === expected.length && timingSafeEqual(actual, expected);
+  }
+
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -364,16 +437,16 @@ export async function redeemBackupCode(
   const record = await getTotpRecord(client, merchantId);
   if (!record || record.backupCodeHashes.length === 0) return false;
 
-  const target = hashBackupCode(code);
-  if (!record.backupCodeHashes.includes(target)) return false;
+  const matched = record.backupCodeHashes.find((stored) => verifyBackupCodeHash(code, stored));
+  if (!matched) return false;
 
-  const remaining = record.backupCodeHashes.filter((h) => h !== target);
+  const remaining = record.backupCodeHashes.filter((h) => h !== matched);
   await ensureTotpSchema(client);
   const res = await client.query(
     `UPDATE merchant_totp
      SET backup_code_hashes = $2
      WHERE merchant_id = $1 AND backup_code_hashes @> $3`,
-    [merchantId, remaining, [target]],
+    [merchantId, remaining, [matched]],
   );
   return (res.rowCount ?? 0) > 0;
 }

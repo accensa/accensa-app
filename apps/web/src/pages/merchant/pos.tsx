@@ -13,6 +13,7 @@ export const getServerSideProps = forceDynamic;
 
 export default function POS() {
   const [amount, setAmount] = useState('0');
+  const [paidAmount, setPaidAmount] = useState<string | null>(null);
   const [offlineQueue, setOfflineQueue] = useState<OfflineTransaction[]>([]);
   // useSyncExternalStore-backed, so the server render and hydration agree
   // (both assume online) and the real value is read on the client.
@@ -41,11 +42,22 @@ export default function POS() {
 
   const handleSubmit = () => {
     const tx = { amount, date: new Date().toISOString() };
+    const display = (parseInt(amount) / 100).toFixed(2);
     if (!isOnline) {
       setOfflineQueue((prev) => [...prev, tx]);
       alert('You are offline. Transaction queued.');
     } else {
-      alert(`Processing payment for $${(parseInt(amount) / 100).toFixed(2)}`);
+      alert(`Processing payment for $${display}`);
+      void fetch('/api/pos/pay', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: display }),
+      })
+        .then((res) => res.json())
+        .then((data: { status?: string }) => {
+          if (data?.status === 'paid') setPaidAmount(display);
+        })
+        .catch(() => {});
     }
     setAmount('0');
   };
@@ -71,6 +83,9 @@ export default function POS() {
 
         <div className="text-gray-500 mb-2">Total Amount</div>
         <div className="text-5xl font-mono font-bold mb-8 tracking-tighter">${displayAmount}</div>
+        {paidAmount && (
+          <div className="mb-4 text-emerald-700 font-semibold">Paid: ${paidAmount}</div>
+        )}
 
         <Keypad onInput={handleInput} onClear={handleClear} onSubmit={handleSubmit} />
       </div>
