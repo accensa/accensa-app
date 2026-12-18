@@ -88,6 +88,22 @@ describe('aggregateGasFees', () => {
     expect(aggregate.feeToVolumeRatio).toBeNull();
   });
 
+  it('aggregates a log of 200,000 entries without overflowing the argument limit', () => {
+    const days = ['2026-09-02', '2026-09-01', '2026-09-03'];
+    const log = Array.from({ length: 200_000 }, (_, i) =>
+      entry('a'.repeat(64), 100n, `${days[i % days.length]}T10:00:00Z`),
+    );
+
+    const aggregate = aggregateGasFees(log);
+
+    expect(aggregate.totalStroops).toBe(20_000_000n);
+    expect(aggregate.transactions).toBe(200_000);
+    // Both bounds come from a log that is not in date order.
+    expect(aggregate.buckets.map((bucket) => bucket.day)).toEqual(
+      ['2026-09-01', '2026-09-02', '2026-09-03'].map((day) => `${day}T00:00:00.000Z`),
+    );
+  });
+
   it('fills gap days with zero-fee buckets', () => {
     const aggregate = aggregateGasFees([
       entry('a'.repeat(64), 100n, '2026-09-01T10:00:00Z'),
