@@ -86,12 +86,21 @@ function explorerBase(network: StellarNetwork): string {
   return `${STELLAR_EXPERT_ORIGIN}/explorer/${EXPLORER_SEGMENT[network]}`;
 }
 
+/** A Stellar transaction hash is 64 hexadecimal characters. */
+const TX_HASH_PATTERN = /^[0-9a-fA-F]{64}$/;
+
+/** A Soroban contract id is a 56-character StrKey starting with `C` (base32). */
+const CONTRACT_ID_PATTERN = /^C[A-Z2-7]{55}$/;
+
 /** Link to a transaction on the block explorer. */
 export function explorerTxUrl(
   txHash: string,
   network: StellarNetwork = getDeploymentNetwork(),
 ): string {
-  return `${explorerBase(network)}/tx/${txHash}`;
+  if (!TX_HASH_PATTERN.test(txHash)) {
+    throw new Error('Invalid Stellar transaction hash: expected a 64-character hex string.');
+  }
+  return `${explorerBase(network)}/tx/${encodeURIComponent(txHash)}`;
 }
 
 /** Link to a contract on the block explorer. */
@@ -99,5 +108,8 @@ export function explorerContractUrl(
   contractId: string,
   network: StellarNetwork = getDeploymentNetwork(),
 ): string {
-  return `${explorerBase(network)}/contract/${contractId}`;
+  if (!CONTRACT_ID_PATTERN.test(contractId)) {
+    throw new Error('Invalid Stellar contract id: expected a 56-character C... StrKey.');
+  }
+  return `${explorerBase(network)}/contract/${encodeURIComponent(contractId)}`;
 }

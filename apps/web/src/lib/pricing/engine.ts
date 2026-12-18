@@ -51,9 +51,9 @@ export interface PricingRule {
     minQuantity?: number;
     /** Applies only when quantity is less than this. */
     maxQuantity?: number;
-    /** Applies only when the base price is at least this (decimal string). */
+    /** Applies only when the unit base price (before quantity) is at least this (decimal string). */
     minBase?: DecimalString;
-    /** Applies only when the base price is less than this (decimal string). */
+    /** Applies only when the unit base price (before quantity) is less than this (decimal string). */
     maxBase?: DecimalString;
   };
   /** What the rule does, once matched. */
@@ -141,7 +141,7 @@ function max(a: bigint, b: bigint): bigint {
   return a > b ? a : b;
 }
 
-function matches(rule: PricingRule, ctx: PricingContext, base: bigint): boolean {
+function matches(rule: PricingRule, ctx: PricingContext, unitBase: bigint): boolean {
   const m = rule.match;
   if (!m) return true;
   if (m.geo && ctx.geo !== m.geo) return false;
@@ -149,8 +149,8 @@ function matches(rule: PricingRule, ctx: PricingContext, base: bigint): boolean 
   if (m.routePrefix && !(ctx.route ?? '').startsWith(m.routePrefix)) return false;
   if (m.minQuantity !== undefined && (ctx.quantity ?? 1) < m.minQuantity) return false;
   if (m.maxQuantity !== undefined && (ctx.quantity ?? 1) >= m.maxQuantity) return false;
-  if (m.minBase !== undefined && base < parseDecimal(m.minBase)) return false;
-  if (m.maxBase !== undefined && base >= parseDecimal(m.maxBase)) return false;
+  if (m.minBase !== undefined && unitBase < parseDecimal(m.minBase)) return false;
+  if (m.maxBase !== undefined && unitBase >= parseDecimal(m.maxBase)) return false;
   return true;
 }
 
@@ -161,8 +161,9 @@ function matches(rule: PricingRule, ctx: PricingContext, base: bigint): boolean 
  * of each effect *kind* applies; later rules of the same kind are ignored.
  * Markup is added first, then flat surcharges, then the result is floored at
  * zero. Tiers (rules with minQuantity/maxQuantity/minBase/maxBase) apply only
- * to their matched range, which is where cart volume and basket size express
- * themselves.
+ * to their matched range: `minBase` and `maxBase` compare against the unit
+ * base price (before multiplying by `quantity`), while `quantity` still scales
+ * the returned `base`, markup, and surcharge.
  *
  * @throws when rules reference an unsupported effect kind or a malformed
  *   decimal — never silently returns a wrong price.
@@ -177,21 +178,23 @@ export function price(
     throw new Error(`PriceEngine: quantity must be a positive integer, got '${quantity}'`);
   }
 
-  const baseMinor = parseDecimal(base) * BigInt(quantity);
-  const ordered = [...rules].sort(
-    (a, b) => a.priority - b.priority || rules.indexOf(a) - rules.indexOf(b),
-  );
+  const unitBaseMinor = parseDecimal(base);
+  const baseMinor = unitBaseMinor * BigInt(quantity);
+  const ordered = rules
+    .map((rule, index) => ({ rule, index }))
+    .sort((a, b) => a.rule.priority - b.rule.priority || a.index - b.index);
 
   let markup = 0n;
   let surcharge = 0n;
   let markupSeen = false;
   let surchargeSeen = false;
   let floor = -1n;
+  let floorEntry: { insertAt: number; entry: PriceBreakdown['applied'][number] } | null = null;
 
   const applied: PriceBreakdown['applied'] = [];
 
-  for (const rule of ordered) {
-    if (!matches(rule, ctx, baseMinor)) continue;
+  for (const { rule } of ordered) {
+    if (!matches(rule, ctx, unitBaseMinor)) continue;
     switch (rule.effect.kind) {
       case 'markup_pct':
       case 'markup_fixed':
@@ -222,7 +225,19 @@ export function price(
         }
         break;
       case 'floor':
-        if (rule.effect.amount !== '0') floor = max(floor, parseDecimal(rule.effect.amount));
+        if (rule.effect.amount !== '0') {
+          const candidate = parseDecimal(rule.effect.amount);
+          if (candidate > floor) {
+            floor = candidate;
+            floorEntry = {
+              insertAt: applied.length,
+              entry: {
+                rule: rule.name,
+                effect: `${rule.effect.kind}:${JSON.stringify(rule.effect)}`,
+              },
+            };
+          }
+        }
         break;
       default: {
         // TypeScript exhaustiveness guard + runtime defence: an unknown effect
@@ -234,7 +249,12 @@ export function price(
   }
 
   let total = add(baseMinor, add(markup, surcharge));
-  if (floor > 0n && total < floor) total = floor;
+  if (floor > 0n && total < floor) {
+    total = floor;
+    if (floorEntry) {
+      applied.splice(floorEntry.insertAt, 0, floorEntry.entry);
+    }
+  }
 
   return {
     base: formatDecimal(baseMinor),

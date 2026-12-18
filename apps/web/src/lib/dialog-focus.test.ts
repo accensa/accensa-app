@@ -14,6 +14,74 @@ describe('getFocusable', () => {
 
     expect(getFocusable(container)).toEqual([visible]);
   });
+
+  it('drops elements hidden via display: none, visibility: hidden, or the hidden attribute', () => {
+    const visible = el();
+    const displayNone = el({ style: { display: 'none' } as CSSStyleDeclaration });
+    const visibilityHidden = el({ style: { visibility: 'hidden' } as CSSStyleDeclaration });
+    const visibilityCollapse = el({ style: { visibility: 'collapse' } as CSSStyleDeclaration });
+    const hiddenProp = el({ hidden: true });
+    const hiddenAttr = el({
+      getAttribute: (name: string) => (name === 'hidden' ? '' : null),
+    });
+    const container = {
+      querySelectorAll: () => [
+        visible,
+        displayNone,
+        visibilityHidden,
+        visibilityCollapse,
+        hiddenProp,
+        hiddenAttr,
+      ],
+    } as unknown as ParentNode;
+
+    expect(getFocusable(container)).toEqual([visible]);
+  });
+
+  it('drops elements inside a hidden, display: none, or aria-hidden ancestor', () => {
+    const visibleSibling = el();
+    const hiddenAncestor = el({ hidden: true });
+    const childOfHidden = el({ parentElement: hiddenAncestor });
+
+    const displayNoneAncestor = el({ style: { display: 'none' } as CSSStyleDeclaration });
+    const wrapper = el({ parentElement: displayNoneAncestor });
+    const grandchildOfDisplayNone = el({ parentElement: wrapper });
+
+    const ariaHiddenAncestor = el({
+      getAttribute: (name: string) => (name === 'aria-hidden' ? 'true' : null),
+    });
+    const childOfAriaHidden = el({ parentElement: ariaHiddenAncestor });
+
+    const container = {
+      querySelectorAll: () => [
+        childOfHidden,
+        grandchildOfDisplayNone,
+        childOfAriaHidden,
+        visibleSibling,
+      ],
+    } as unknown as ParentNode;
+
+    expect(getFocusable(container)).toEqual([visibleSibling]);
+  });
+
+  it('uses getComputedStyle when available in browser environments', () => {
+    const visible = el();
+    const classHidden = el();
+    const original = globalThis.getComputedStyle;
+    globalThis.getComputedStyle = ((node: Element) =>
+      node === (classHidden as unknown as Element)
+        ? { display: 'none', visibility: 'visible' }
+        : { display: 'block', visibility: 'visible' }) as unknown as typeof getComputedStyle;
+
+    try {
+      const container = {
+        querySelectorAll: () => [visible, classHidden],
+      } as unknown as ParentNode;
+      expect(getFocusable(container)).toEqual([visible]);
+    } finally {
+      globalThis.getComputedStyle = original;
+    }
+  });
 });
 
 describe('wrapTabTarget', () => {

@@ -165,4 +165,27 @@ describe('recordAnchoredBatch', () => {
 
     expect(query.mock.calls.some((c) => c[0] === 'ROLLBACK')).toBe(true);
   });
+
+  it('rejects and sends ROLLBACK when the second query rejects', async () => {
+    const preview = buildPreview([payment(1)]);
+    const queryError = new Error('connection reset during SELECT');
+    query
+      .mockResolvedValueOnce({}) // BEGIN
+      .mockRejectedValueOnce(queryError) // SELECT ... FOR UPDATE
+      .mockResolvedValueOnce({}); // ROLLBACK
+
+    await expect(
+      recordAnchoredBatch(client as never, {
+        merchantId: 7,
+        selectionHash: preview.selectionHash,
+        batchId: 3,
+        anchorTx: tx(99),
+        root: preview.root,
+      }),
+    ).rejects.toThrow('connection reset during SELECT');
+
+    expect(query.mock.calls.map((c) => c[0])).toContain('BEGIN');
+    expect(query.mock.calls.map((c) => c[0])).toContain('ROLLBACK');
+    expect(query.mock.calls.map((c) => c[0])).not.toContain('COMMIT');
+  });
 });

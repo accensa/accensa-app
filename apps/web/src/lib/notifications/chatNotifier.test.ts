@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   acceptsChatEvent,
   dispatchChatNotification,
@@ -7,6 +7,7 @@ import {
   formatDiscordNotification,
   formatTelegramNotification,
   isValidDiscordWebhookUrl,
+  saveChatNotifierConfig,
   type ChatNotificationPayload,
 } from './chatNotifier';
 
@@ -19,11 +20,63 @@ const payload: ChatNotificationPayload = {
 };
 
 describe('chat notifications', () => {
+  const originalNetwork = process.env.NEXT_PUBLIC_STELLAR_NETWORK;
+
+  afterEach(() => {
+    if (originalNetwork === undefined) {
+      delete process.env.NEXT_PUBLIC_STELLAR_NETWORK;
+    } else {
+      process.env.NEXT_PUBLIC_STELLAR_NETWORK = originalNetwork;
+    }
+    vi.restoreAllMocks();
+  });
+
   it('formats escaped Telegram HTML with amount, customer, and explorer link', () => {
+    process.env.NEXT_PUBLIC_STELLAR_NETWORK = 'testnet';
     const message = formatTelegramNotification(payload);
     expect(message.text).toContain('12.50 USDC');
     expect(message.text).toContain('GABC&lt;unsafe&gt;&amp;');
     expect(message.text).toContain(`https://stellar.expert/explorer/testnet/tx/${'a'.repeat(64)}`);
+  });
+
+  it('builds fallback explorer links for mainnet, testnet, missing, and unknown networks', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    process.env.NEXT_PUBLIC_STELLAR_NETWORK = 'mainnet';
+    expect(formatTelegramNotification(payload).text).toContain(
+      `https://stellar.expert/explorer/public/tx/${'a'.repeat(64)}`,
+    );
+    expect(formatDiscordNotification(payload).embeds[0].url).toBe(
+      `https://stellar.expert/explorer/public/tx/${'a'.repeat(64)}`,
+    );
+
+    process.env.NEXT_PUBLIC_STELLAR_NETWORK = 'testnet';
+    expect(formatTelegramNotification(payload).text).toContain(
+      `https://stellar.expert/explorer/testnet/tx/${'a'.repeat(64)}`,
+    );
+
+    delete process.env.NEXT_PUBLIC_STELLAR_NETWORK;
+    expect(formatTelegramNotification(payload).text).toContain(
+      `https://stellar.expert/explorer/testnet/tx/${'a'.repeat(64)}`,
+    );
+
+    process.env.NEXT_PUBLIC_STELLAR_NETWORK = 'futurenet';
+    expect(formatTelegramNotification(payload).text).toContain(
+      `https://stellar.expert/explorer/testnet/tx/${'a'.repeat(64)}`,
+    );
+  });
+
+  it('keeps strict validation on caller-supplied explorerUrl', () => {
+    process.env.NEXT_PUBLIC_STELLAR_NETWORK = 'mainnet';
+    const validMainnetUrl = `https://stellar.expert/explorer/public/tx/${'b'.repeat(64)}`;
+    expect(
+      formatDiscordNotification({ ...payload, explorerUrl: validMainnetUrl }).embeds[0].url,
+    ).toBe(validMainnetUrl);
+
+    const invalidUrl = 'https://evil.example/tx/123';
+    expect(formatDiscordNotification({ ...payload, explorerUrl: invalidUrl }).embeds[0].url).toBe(
+      `https://stellar.expert/explorer/public/tx/${'a'.repeat(64)}`,
+    );
   });
 
   it('formats a Discord embed without including any extra payment data', () => {
@@ -143,5 +196,52 @@ describe('chat notifications', () => {
     expect(outcome).toEqual({ attempted: 1, delivered: 1, failed: 0, retried: 0 });
     expect(fetchImpl).toHaveBeenCalledOnce();
     expect(statements.some((sql) => sql.includes("status = 'delivered'"))).toBe(true);
+  });
+
+  it('validates Discord webhook URLs at save time and still allows clearing with null or empty string', async () => {
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes('SELECT telegram_bot_token')) {
+        return {
+          rows: [
+            {
+              telegram_bot_token: null,
+              telegram_chat_id: null,
+              discord_webhook_url: 'https://discord.com/api/webhooks/111/existing-token',
+              event_filter: 'all',
+            },
+          ],
+        };
+      }
+      return { rowCount: 1, rows: [] };
+    });
+    const client = { query } as never;
+
+    await expect(
+      saveChatNotifierConfig(client, 9, {
+        discordWebhookUrl: 'https://discord.gg/accensa-invite',
+      }),
+    ).rejects.toThrow('Discord webhook URL must be an official Discord HTTPS webhook');
+
+    await expect(
+      saveChatNotifierConfig(client, 9, {
+        discordWebhookUrl: 'https://discord.com.evil.example/api/webhooks/123/secret-token',
+      }),
+    ).rejects.toThrow('Discord webhook URL must be an official Discord HTTPS webhook');
+
+    expect(query).not.toHaveBeenCalled();
+
+    const validUrl = 'https://discord.com/api/webhooks/123456789/valid-secret_token';
+    const saved = await saveChatNotifierConfig(client, 9, { discordWebhookUrl: validUrl });
+    expect(saved.discordWebhookUrl).toBe(validUrl);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO merchant_chat_notifiers'),
+      [9, null, null, validUrl, 'all'],
+    );
+
+    const clearedWithEmpty = await saveChatNotifierConfig(client, 9, { discordWebhookUrl: '' });
+    expect(clearedWithEmpty.discordWebhookUrl).toBeNull();
+
+    const clearedWithNull = await saveChatNotifierConfig(client, 9, { discordWebhookUrl: null });
+    expect(clearedWithNull.discordWebhookUrl).toBeNull();
   });
 });

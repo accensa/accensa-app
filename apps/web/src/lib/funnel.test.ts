@@ -75,7 +75,36 @@ describe('aggregateFunnel', () => {
       ...Array.from({ length: 2 }, (_, i) => session(`d${i}`, 1)).flat(),
     ];
     const r = aggregateFunnel(events);
-    expect(r.bottleneck?.key).toBe('authorization_approved'); // 50% lost, ties with settled
+    expect(r.bottleneck?.key).toBe('authorization_approved'); // 4 lost (50%) beats 2 lost (50%)
+  });
+
+  it('ranks bottleneck by sessions lost rather than a tiny 100% drop', () => {
+    // 10 open -> 2 connect (lost 8, 80%) -> 2 authorize (lost 0, 0%) -> 0 settle (lost 2, 100%)
+    const events = [
+      ...Array.from({ length: 8 }, (_, i) => session(`drop-early-${i}`, 1)).flat(),
+      ...Array.from({ length: 2 }, (_, i) => session(`drop-late-${i}`, 3)).flat(),
+    ];
+    const r = aggregateFunnel(events);
+    expect(r.steps.map((s) => s.count)).toEqual([10, 2, 2, 0]);
+    expect(r.steps[1].dropOff).toBe(80);
+    expect(r.steps[3].dropOff).toBe(100);
+    // wallet_connected lost 8 sessions (80%), outranking payment_settled which lost 2 sessions (100%).
+    expect(r.bottleneck?.key).toBe('wallet_connected');
+    expect(r.bottleneck?.dropOff).toBe(80);
+  });
+
+  it('breaks equal sessions-lost ties by higher dropOff percentage', () => {
+    // 10 open -> 6 connect (lost 4, 40%) -> 2 authorize (lost 4, 66.67%) -> 2 settle (lost 0, 0%)
+    const events = [
+      ...Array.from({ length: 4 }, (_, i) => session(`d1-${i}`, 1)).flat(),
+      ...Array.from({ length: 4 }, (_, i) => session(`d2-${i}`, 2)).flat(),
+      ...Array.from({ length: 2 }, (_, i) => session(`ok-${i}`, 4)).flat(),
+    ];
+    const r = aggregateFunnel(events);
+    expect(r.steps.map((s) => s.count)).toEqual([10, 6, 2, 2]);
+    // Both wallet_connected and authorization_approved lost 4 sessions; authorization_approved has higher dropOff (66.67% > 40%).
+    expect(r.bottleneck?.key).toBe('authorization_approved');
+    expect(r.bottleneck?.dropOff).toBeCloseTo(200 / 3);
   });
 
   it('counts a session once per step even with duplicate events', () => {
@@ -104,6 +133,23 @@ describe('aggregateFunnel', () => {
   it('applies the date range as [from, to)', () => {
     const events = [...session('in', 1, { ts: 100 }), ...session('edge', 1, { ts: 200 })];
     expect(aggregateFunnel(events, { range: { from: 100, to: 200 } }).steps[0].count).toBe(1);
+  });
+
+  it('matches wallet filters case-insensitively without mutating event wallets', () => {
+    const mixedCaseAddress = 'GaBcDeFgHiJkLmNoPqRsTuVwXyZ234567';
+    const events = [
+      ...session('s1', 4, { wallet: mixedCaseAddress }),
+      ...session('s2', 2, { wallet: mixedCaseAddress.toLowerCase() }),
+      ...session('s3', 1, { wallet: 'GOTHERWALLET234567' }),
+    ];
+
+    const upperFilter = aggregateFunnel(events, { wallet: mixedCaseAddress.toUpperCase() });
+    const lowerFilter = aggregateFunnel(events, { wallet: mixedCaseAddress.toLowerCase() });
+
+    expect(upperFilter.steps.map((s) => s.count)).toEqual([2, 2, 1, 1]);
+    expect(lowerFilter.steps.map((s) => s.count)).toEqual([2, 2, 1, 1]);
+    // Original stored event wallet is not upper-cased or mutated.
+    expect(events[0].wallet).toBe(mixedCaseAddress);
   });
 });
 
@@ -134,6 +180,92 @@ describe('segmentFunnel', () => {
     const total = aggregateFunnel(events).steps[0].count;
     const sum = segmentFunnel(events, 'device').reduce((n, s) => n + s.funnel.steps[0].count, 0);
     expect(sum).toBe(total);
+  });
+
+  it('merges wallet segments that differ only by case under one normalised label', () => {
+    const mixedEvents = [
+      ...session('w1', 4, { wallet: 'GABC1234' }),
+      ...session('w2', 2, { wallet: 'gabc1234' }),
+      ...session('w3', 1, { wallet: 'GaBc1234' }),
+      ...session('w4', 4, { wallet: 'GXYZ9999' }),
+    ];
+
+    const segs = segmentFunnel(mixedEvents, 'wallet');
+    expect(segs.map((s) => [s.label, s.funnel.steps[0].count])).toEqual([
+      ['gabc1234', 3],
+      ['gxyz9999', 1],
+    ]);
+  });
+
+  it('matches per-segment aggregateFunnel output on a mixed fixture with filters and unknown steps', () => {
+    const mixed: CheckoutEvent[] = [
+      ...session('s1', 4, { ts: 150, device: 'mobile', wallet: 'lobstr' }),
+      ...session('s2', 2, { ts: 160, device: 'mobile', wallet: 'lobstr' }),
+      ...session('s3', 3, { ts: 170, device: 'desktop', wallet: 'freighter' }),
+      ...session('s4', 1, { ts: 180, device: 'desktop', wallet: 'albedo' }),
+      ...session('s5', 4, { ts: 190, device: 'mobile', wallet: 'albedo' }),
+      // Duplicate event for s3
+      ...session('s3', 2, { ts: 175, device: 'desktop', wallet: 'freighter' }),
+      // Out-of-range event that must be excluded
+      ...session('out', 4, { ts: 50, device: 'mobile', wallet: 'xbull' }),
+      // Unknown step that must be ignored
+      {
+        sessionId: 'u1',
+        step: 'future_step',
+        ts: 175,
+        device: 'mobile',
+        wallet: 'lobstr',
+      } as unknown as CheckoutEvent,
+    ];
+    const filters = { range: { from: 100, to: 200 } };
+
+    const referenceSegment = (by: 'device' | 'wallet') => {
+      const labels = [
+        ...new Set(
+          mixed
+            .filter((e) => e.ts >= filters.range.from && e.ts < filters.range.to)
+            .map((e) => e[by]),
+        ),
+      ];
+      return labels
+        .map((label) => ({
+          label,
+          funnel: aggregateFunnel(mixed, { ...filters, [by]: label }),
+        }))
+        .sort(
+          (a, b) =>
+            b.funnel.steps[0].count - a.funnel.steps[0].count || a.label.localeCompare(b.label),
+        );
+    };
+
+    expect(segmentFunnel(mixed, 'device', filters)).toEqual(referenceSegment('device'));
+    expect(segmentFunnel(mixed, 'wallet', filters)).toEqual(referenceSegment('wallet'));
+  });
+
+  it('filters and groups events in a single pass regardless of segment count', () => {
+    const walletCount = 20;
+    const raw: CheckoutEvent[] = Array.from({ length: walletCount }, (_, i) =>
+      session(`sess-${i}`, (i % 4) + 1, {
+        ts: 1_000 + i,
+        device: i % 2 === 0 ? 'desktop' : 'mobile',
+        wallet: `wallet-${String(i).padStart(2, '0')}`,
+      }),
+    ).flat();
+
+    let elementReads = 0;
+    const tracked = new Proxy(raw, {
+      get(target, prop, receiver) {
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+          elementReads++;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+
+    const segments = segmentFunnel(tracked, 'wallet');
+    expect(segments).toHaveLength(walletCount);
+    // Previously (walletCount + 1) * raw.length passes; now strictly 1 pass over `events`.
+    expect(elementReads).toBe(raw.length);
   });
 });
 

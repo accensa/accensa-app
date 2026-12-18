@@ -300,6 +300,72 @@ describe('webhookSummary', () => {
     expect(logQuery?.[0]).toContain('p.merchant_id = $1');
     expect(logQuery?.[1]).toEqual([7]);
   });
+
+  it('excludes failed deliveries from recentDeliveries while keeping status counts unchanged', async () => {
+    const deliveredRow = {
+      id: '21',
+      payment_tx_hash: 'a'.repeat(64),
+      payload: { amount: '1.00' },
+      status: 'delivered',
+      attempts: 1,
+      last_status_code: 200,
+      last_error: null,
+      created_at: new Date('2026-10-01T10:00:00.000Z'),
+      updated_at: new Date('2026-10-01T10:00:01.000Z'),
+      attempt_history: [],
+    };
+    const failedRow = {
+      id: '22',
+      payment_tx_hash: 'b'.repeat(64),
+      payload: { amount: '2.00' },
+      status: 'failed',
+      attempts: 3,
+      last_status_code: 500,
+      last_error: 'HTTP 500',
+      created_at: new Date('2026-10-01T10:01:00.000Z'),
+      updated_at: new Date('2026-10-01T10:01:05.000Z'),
+      attempt_history: [],
+    };
+    const deadLetterRow = {
+      id: '23',
+      payment_tx_hash: 'c'.repeat(64),
+      payload: { amount: '3.00' },
+      status: 'dead_letter',
+      attempts: 8,
+      last_status_code: 503,
+      last_error: 'HTTP 503',
+      created_at: new Date('2026-10-01T10:02:00.000Z'),
+      updated_at: new Date('2026-10-01T10:02:09.000Z'),
+      attempt_history: [],
+    };
+    const query = vi.fn(async (sql: string) => {
+      if (/^SELECT d\.status, count/.test(sql)) {
+        return {
+          rows: [
+            { status: 'delivered', n: '1' },
+            { status: 'failed', n: '1' },
+            { status: 'dead_letter', n: '1' },
+          ],
+        };
+      }
+      if (sql.includes('json_agg')) return { rows: [deliveredRow, failedRow, deadLetterRow] };
+      if (/^SELECT d\.id, d\.payment_tx_hash/.test(sql)) {
+        return { rows: [failedRow, deadLetterRow] };
+      }
+      if (/^SELECT count\(\*\)::text AS count/.test(sql)) return { rows: [{ count: '0' }] };
+      return { rows: [] };
+    });
+
+    const summary = await webhookSummary({ query } as never, 7);
+
+    expect(summary.delivered).toBe(1);
+    expect(summary.failed).toBe(1);
+    expect(summary.deadLetter).toBe(1);
+    // A failure belongs to the failures table only; the same row must not
+    // appear in the deliveries table.
+    expect(summary.recentFailed.map((row) => row.id)).toEqual([22, 23]);
+    expect(summary.recentDeliveries.map((row) => row.id)).toEqual([21]);
+  });
 });
 
 describe('requeueFailedDelivery', () => {
