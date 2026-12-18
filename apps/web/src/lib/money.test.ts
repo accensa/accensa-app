@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { toStroops, fromStroops, sumAmounts, formatAmount, assetLabel } from './money';
+import {
+  toStroops,
+  fromStroops,
+  sumAmounts,
+  sumAmountsWithSkipped,
+  formatAmount,
+  assetLabel,
+  type SkippedAmount,
+} from './money';
 
 describe('toStroops / fromStroops', () => {
   it('round-trips a 7-decimal amount', () => {
@@ -52,12 +60,43 @@ describe('sumAmounts', () => {
     expect(viaFloat).not.toBe(0.01);
   });
 
-  it('skips unparseable entries rather than poisoning the total', () => {
-    expect(sumAmounts(['1.0', 'oops', '2.0'])).toBe('3.0000000');
+  it('reports unparseable entries via onSkipped while summing valid ones', () => {
+    const skipped: SkippedAmount[] = [];
+    expect(sumAmounts(['1.0', 'oops', '2.0'], { onSkipped: (entry) => skipped.push(entry) })).toBe(
+      '3.0000000',
+    );
+    expect(skipped).toEqual([{ index: 1, value: 'oops' }]);
+  });
+
+  it('does not invoke onSkipped when all amounts are valid', () => {
+    const skipped: SkippedAmount[] = [];
+    expect(sumAmounts(['1.0', '2.0'], { onSkipped: (entry) => skipped.push(entry) })).toBe(
+      '3.0000000',
+    );
+    expect(skipped).toEqual([]);
   });
 
   it('returns zero for an empty ledger', () => {
     expect(sumAmounts([])).toBe('0.0000000');
+  });
+});
+
+describe('sumAmountsWithSkipped', () => {
+  it('returns an empty skipped list when all entries parse', () => {
+    expect(sumAmountsWithSkipped(['0.1', '0.2'])).toEqual({
+      total: '0.3000000',
+      skipped: [],
+    });
+  });
+
+  it('returns each skipped entry with its index and raw value', () => {
+    expect(sumAmountsWithSkipped(['1.0', 'oops', '2.0', ''])).toEqual({
+      total: '3.0000000',
+      skipped: [
+        { index: 1, value: 'oops' },
+        { index: 3, value: '' },
+      ],
+    });
   });
 });
 

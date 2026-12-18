@@ -75,14 +75,16 @@ describe('drainEvents', () => {
     expect(result.events.map((e) => e.txHash)).toContain('tx-249');
   });
 
-  it('falls back to the last event id when the page carries no cursor', async () => {
+  it('ends the window instead of sending an event id when a full page has no cursor', async () => {
     const all = makeEvents(300, () => 100);
     const { fetchPage, calls } = pagedSource(all, { omitCursor: true });
 
     const result = await drainEvents(fetchPage, { startLedger: 100 });
 
-    expect(result.events).toHaveLength(300);
-    expect(calls[1]).toEqual({ cursor: 'evt-199' });
+    expect(result.events).toHaveLength(EVENTS_PAGE_LIMIT);
+    expect(result.drained).toBe(true);
+    expect(result.pages).toBe(1);
+    expect(calls).toEqual([{ startLedger: 100 }]);
   });
 
   it('stops on a full page that yields no cursor, rather than looping', async () => {
@@ -273,6 +275,31 @@ describe('sweepLedgerRange', () => {
 
     expect(result.complete).toBe(false);
     expect(result.sweptThrough).toBe(0);
+  });
+
+  it('terminates when a double returns a full page without a cursor and never sends an event id', async () => {
+    const calls: Array<{ startLedger?: number; endLedger?: number; cursor?: string }> = [];
+    const fetchPage = async (params: {
+      startLedger?: number;
+      endLedger?: number;
+      cursor?: string;
+    }): Promise<EventPage> => {
+      calls.push(params);
+      return {
+        events: makeEvents(EVENTS_PAGE_LIMIT, () => params.startLedger ?? 1),
+      };
+    };
+
+    const result = await sweepLedgerRange(fetchPage, {
+      startLedger: 1,
+      endLedger: LEDGER_WINDOW,
+    });
+
+    expect(result.complete).toBe(true);
+    expect(result.pages).toBe(1);
+    expect(result.windows).toBe(1);
+    expect(result.events).toHaveLength(EVENTS_PAGE_LIMIT);
+    expect(calls).toEqual([{ startLedger: 1, endLedger: LEDGER_WINDOW }]);
   });
 });
 

@@ -89,22 +89,22 @@ export const US_STATE_RATES: Record<string, number> = {
 };
 
 export function lookupUSStateByPostalCode(postalCode: string): string | null {
-  const clean = postalCode.trim().slice(0, 5);
-  const zip = parseInt(clean, 10);
-  if (Number.isNaN(zip)) return null;
+  const match = /^(\d{5})(?:-\d{4})?$/.exec(postalCode.trim());
+  if (!match) return null;
+  const zip = match[1];
 
-  if (zip >= 90000 && zip <= 96199) return 'CA';
-  if (zip >= 10000 && zip <= 14999) return 'NY';
-  if (zip >= 75000 && zip <= 79999) return 'TX';
-  if (zip >= 32000 && zip <= 34999) return 'FL';
-  if (zip >= 98000 && zip <= 99499) return 'WA';
-  if (zip >= 60000 && zip <= 62999) return 'IL';
-  if (zip >= 19000 && zip <= 19699) return 'PA';
-  if (zip >= 97000 && zip <= 97999) return 'OR';
-  if (zip >= 19700 && zip <= 19999) return 'DE';
-  if (zip >= 59000 && zip <= 59999) return 'MT';
-  if (zip >= 3000 && zip <= 3899) return 'NH';
-  if (zip >= 99500 && zip <= 99999) return 'AK';
+  if (zip >= '90000' && zip <= '96199') return 'CA';
+  if (zip >= '10000' && zip <= '14999') return 'NY';
+  if (zip >= '75000' && zip <= '79999') return 'TX';
+  if (zip >= '32000' && zip <= '34999') return 'FL';
+  if (zip >= '98000' && zip <= '99499') return 'WA';
+  if (zip >= '60000' && zip <= '62999') return 'IL';
+  if (zip >= '19000' && zip <= '19699') return 'PA';
+  if (zip >= '97000' && zip <= '97999') return 'OR';
+  if (zip >= '19700' && zip <= '19999') return 'DE';
+  if (zip >= '59000' && zip <= '59999') return 'MT';
+  if (zip >= '03000' && zip <= '03899') return 'NH';
+  if (zip >= '99500' && zip <= '99999') return 'AK';
 
   return null;
 }

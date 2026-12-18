@@ -21,10 +21,62 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
+/**
+ * Returns true when `el` is hidden or unrendered via attributes, inline styles,
+ * or computed styles (when `getComputedStyle` is available in a browser).
+ */
+function isHidden(el: HTMLElement): boolean {
+  let node: HTMLElement | null | undefined = el;
+  let visibilityOverride = false;
+
+  while (node) {
+    if (typeof node.getAttribute === 'function') {
+      if (node.getAttribute('aria-hidden') === 'true') return true;
+      if (typeof node.getAttribute('hidden') === 'string') return true;
+      if (typeof node.getAttribute('inert') === 'string') return true;
+    }
+
+    if (node.hidden === true) return true;
+    if (typeof node.hasAttribute === 'function' && node.hasAttribute('hidden')) return true;
+    if ((node as HTMLElement & { inert?: boolean }).inert === true) return true;
+
+    const inlineDisplay = node.style?.display;
+    if (inlineDisplay === 'none') return true;
+
+    const inlineVisibility = node.style?.visibility;
+    if (!visibilityOverride) {
+      if (inlineVisibility === 'visible') {
+        visibilityOverride = true;
+      } else if (inlineVisibility === 'hidden' || inlineVisibility === 'collapse') {
+        return true;
+      }
+    }
+
+    if (typeof globalThis.getComputedStyle === 'function') {
+      try {
+        const computed = globalThis.getComputedStyle(node);
+        if (computed.display === 'none') return true;
+        if (
+          node === el &&
+          (computed.visibility === 'hidden' || computed.visibility === 'collapse')
+        ) {
+          return true;
+        }
+      } catch {
+        // Non-DOM test doubles are not valid getComputedStyle targets; rely on property checks above.
+      }
+    }
+
+    node = node.parentElement;
+  }
+
+  return false;
+}
+
 /** Anything the browser lets you Tab to, inside `container`, in document order. */
 export function getFocusable(container: Pick<ParentNode, 'querySelectorAll'>): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) => el.getAttribute('aria-hidden') !== 'true',
+    (el) => !isHidden(el),
   );
 }
 

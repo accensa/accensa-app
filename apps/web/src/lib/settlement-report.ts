@@ -43,6 +43,14 @@ const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIO
 const MAX_ROUTE = 255;
 const MAX_REQUEST_ID = 64;
 
+/**
+ * Cutover timestamp after which `reported_at` becomes mandatory on settlement
+ * reports. Before (and at) this instant, reports omitting `reported_at` are
+ * accepted with `reportedAt: null`; after this instant, they are rejected with
+ * `'reported_at is required'`.
+ */
+export const REPORTED_AT_REQUIRED_AFTER = new Date('2027-01-01T00:00:00Z');
+
 export function parseSettlementReport(body: unknown): ParseResult {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     return { ok: false, error: 'Body must be a JSON object' };
@@ -125,8 +133,7 @@ export function parseSettlementReport(body: unknown): ParseResult {
     }
     reportedAt = b.reported_at;
   } else {
-    // transition window
-    if (Date.now() > new Date('2027-01-01T00:00:00Z').getTime()) {
+    if (Date.now() > REPORTED_AT_REQUIRED_AFTER.getTime()) {
       return { ok: false, error: 'reported_at is required' };
     }
   }
