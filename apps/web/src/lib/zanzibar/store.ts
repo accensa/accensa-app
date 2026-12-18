@@ -17,7 +17,27 @@
  * identically either way during the migration off the legacy hardcoded roles.
  */
 import type { Client } from 'pg';
-import { OBJECT_TYPES, permissionOf, type WildcardPermission } from './schema';
+import {
+  OBJECT_TYPES,
+  PERMISSIONS,
+  RELATIONS,
+  permissionOf,
+  type WildcardPermission,
+} from './schema';
+
+/**
+ * Relation → permissions it grants, mirroring the `merchant` definition in
+ * SPICEDB_SCHEMA. A relation missing from this map grants nothing.
+ */
+export const RELATION_GRANTS: Readonly<Record<string, readonly WildcardPermission[]>> = {
+  [RELATIONS.OWNER]: Object.values(PERMISSIONS),
+  [RELATIONS.EDITOR]: [
+    PERMISSIONS.EDIT_MERCHANT,
+    PERMISSIONS.VIEW_PAYMENTS,
+    PERMISSIONS.VIEW_DASHBOARD,
+  ],
+  [RELATIONS.VIEWER]: [PERMISSIONS.VIEW_PAYMENTS, PERMISSIONS.VIEW_DASHBOARD],
+};
 
 export type UserRef = string; // e.g. `user:u_abc`
 export type TupleKey = { object: string; relation: string; user: UserRef };
@@ -177,15 +197,12 @@ export class PostgresZanzibarStore implements ZanzibarClient {
       [merchantId, user],
     );
 
-    // Relation → permission, mirroring zanzibar/schema.ts:
-    // owner and admin grant everything; editor adds edit/view; viewer reads.
+    // Only relations the schema defines grant anything; any other value
+    // (a typo, `pending`, `admin`) grants nothing.
     for (const row of res.rows) {
-      const relation = row.relation;
-      if (relation === 'owner' || relation === 'admin') return true;
-      if (permission === 'view_payments' || permission === 'view_dashboard') return true;
       if (
-        permission === 'edit_merchant' &&
-        (relation === 'editor' || relation === 'owner' || relation === 'admin')
+        Object.hasOwn(RELATION_GRANTS, row.relation) &&
+        RELATION_GRANTS[row.relation].includes(permission)
       )
         return true;
     }

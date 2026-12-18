@@ -1,6 +1,6 @@
 import type { Client } from 'pg';
 import { logger } from '../log.ts';
-import { ATTEMPT_TIMEOUT_MS } from './constants.ts';
+import { ATTEMPT_TIMEOUT_MS, DELIVERY_BUDGET_MS } from './constants.ts';
 import { WebhookDeliveryError } from './errors.ts';
 import { canonicalPayload } from './payload.ts';
 import {
@@ -37,7 +37,7 @@ export async function deliverDue(
   const now = opts.now ?? new Date();
   const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
   const timeoutMs = opts.timeoutMs ?? ATTEMPT_TIMEOUT_MS;
-  const budgetMs = opts.budgetMs ?? 8_000;
+  const budgetMs = opts.budgetMs ?? DELIVERY_BUDGET_MS;
   const deadline = Date.now() + budgetMs;
   const signingKey =
     opts.signingKey === undefined ? process.env.WEBHOOK_SIGNING_KEY : opts.signingKey;
