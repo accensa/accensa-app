@@ -1,3 +1,4 @@
+import { compareSessionAccount } from '../auth/sessionGuard';
 import {
   decryptPayload,
   deriveKey,
@@ -29,7 +30,7 @@ export type UnlockResult =
  * Key lifecycle:
  *  - A session is created with a random salt the first time a merchant opens
  *    the chat from a given wallet.
- *  - The AES key is derived from (walletAddress, salt) and held in memory
+ *  - The AES key is derived from (stored address, salt) and held in memory
  *    only — never persisted.
  *  - Messages are encrypted before being stored, and decrypted on read.
  *  - A transcript started by a different wallet refuses to unlock rather than
@@ -48,13 +49,20 @@ export class SecureChatClient {
   async unlock(walletAddress: string): Promise<UnlockResult> {
     try {
       const existing = loadSession(this.storage);
-      if (existing && existing.merchantAddress !== walletAddress) {
+      // Stellar StrKeys are uppercase base32, so ignoring case cannot merge two
+      // different accounts.
+      if (existing && !compareSessionAccount(existing.merchantAddress, walletAddress)) {
         return { kind: 'locked', reason: 'different-wallet' };
       }
 
       const fresh = !existing;
       const session = existing ?? createSession(walletAddress);
-      this.key = await deriveKey(walletAddress, fromBase64(session.salt), this.iterations);
+      // The stored spelling, not the wallet's: the key is case-sensitive.
+      this.key = await deriveKey(
+        session.merchantAddress,
+        fromBase64(session.salt),
+        this.iterations,
+      );
       this.session = session;
       if (fresh) saveSession(this.storage, session);
       return { kind: 'unlocked', fresh };
