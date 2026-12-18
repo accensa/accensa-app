@@ -1,4 +1,5 @@
 import type { Client } from 'pg';
+import { explorerTxUrl, resolveStellarNetwork, type StellarNetwork } from '../explorer';
 
 export type ChatPlatform = 'telegram' | 'discord';
 export type ChatEvent = 'settlement' | 'dispute';
@@ -93,6 +94,17 @@ export async function saveChatNotifierConfig(
   merchantId: number,
   update: ChatNotifierUpdate,
 ): Promise<ChatNotifierConfig> {
+  let normalizedDiscordWebhookUrl: string | null | undefined = update.discordWebhookUrl;
+  if (normalizedDiscordWebhookUrl === '') {
+    normalizedDiscordWebhookUrl = null;
+  } else if (
+    normalizedDiscordWebhookUrl !== undefined &&
+    normalizedDiscordWebhookUrl !== null &&
+    !isValidDiscordWebhookUrl(normalizedDiscordWebhookUrl)
+  ) {
+    throw new Error('Discord webhook URL must be an official Discord HTTPS webhook');
+  }
+
   const current = await getChatNotifierConfig(client, merchantId);
   const next = {
     telegramBotToken:
@@ -100,7 +112,9 @@ export async function saveChatNotifierConfig(
     telegramChatId:
       update.telegramChatId === undefined ? current.telegramChatId : update.telegramChatId,
     discordWebhookUrl:
-      update.discordWebhookUrl === undefined ? current.discordWebhookUrl : update.discordWebhookUrl,
+      normalizedDiscordWebhookUrl === undefined
+        ? current.discordWebhookUrl
+        : normalizedDiscordWebhookUrl,
     eventFilter: update.eventFilter ?? current.eventFilter,
   };
   await client.query(
@@ -271,16 +285,26 @@ function escapeHtml(value: string): string {
   });
 }
 
+const DEFAULT_NOTIFICATION_NETWORK: StellarNetwork = 'testnet';
+
+function resolveNotificationNetwork(): StellarNetwork {
+  try {
+    return resolveStellarNetwork(process.env.NEXT_PUBLIC_STELLAR_NETWORK);
+  } catch {
+    return DEFAULT_NOTIFICATION_NETWORK;
+  }
+}
+
 function explorerUrl(payload: ChatNotificationPayload): string {
   if (
     payload.explorerUrl &&
-    /^https:\/\/stellar\.expert\/explorer\/(mainnet|testnet)\/tx\/[a-f0-9]{64}$/i.test(
+    /^https:\/\/stellar\.expert\/explorer\/(mainnet|public|testnet)\/tx\/[a-f0-9]{64}$/i.test(
       payload.explorerUrl,
     )
   ) {
     return payload.explorerUrl;
   }
-  return `https://stellar.expert/explorer/testnet/tx/${encodeURIComponent(payload.txHash)}`;
+  return explorerTxUrl(encodeURIComponent(payload.txHash), resolveNotificationNetwork());
 }
 
 export function formatTelegramNotification(payload: ChatNotificationPayload) {

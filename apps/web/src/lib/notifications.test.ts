@@ -10,6 +10,7 @@ import {
   dismissNotification,
   createNotification,
   parseNotificationCategory,
+  parseNotificationId,
   NOTIFICATION_CATEGORIES,
 } from './notifications';
 
@@ -40,6 +41,65 @@ describe('parseNotificationCategory', () => {
     expect(parseNotificationCategory(42)).toBeNull();
     expect(parseNotificationCategory(null)).toBeNull();
     expect(parseNotificationCategory(undefined)).toBeNull();
+  });
+});
+
+describe('parseNotificationId', () => {
+  it('accepts positive integer strings and numbers up to Number.MAX_SAFE_INTEGER', () => {
+    expect(parseNotificationId('1')).toBe(1);
+    expect(parseNotificationId('7')).toBe(7);
+    expect(parseNotificationId(String(Number.MAX_SAFE_INTEGER))).toBe(Number.MAX_SAFE_INTEGER);
+    expect(parseNotificationId(Number.MAX_SAFE_INTEGER)).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  it.each([
+    ['MAX_SAFE_INTEGER + 1 string', '9007199254740992'],
+    ['Postgres max BIGINT string', '9223372036854775807'],
+    ['zero string', '0'],
+    ['negative string', '-1'],
+    ['empty string', ''],
+    ['decimal string', '1.5'],
+    ['non-numeric string', 'abc'],
+    ['leading zero string', '07'],
+    ['MAX_SAFE_INTEGER + 1 number', Number.MAX_SAFE_INTEGER + 1],
+    ['zero number', 0],
+    ['negative number', -5],
+    ['float number', 1.5],
+    ['NaN', Number.NaN],
+    ['Infinity', Number.POSITIVE_INFINITY],
+  ])('refuses %s', (_label, value) => {
+    expect(() => parseNotificationId(value)).toThrow(RangeError);
+  });
+
+  it('round-trips a large safe id through listNotifications, markNotificationAsRead, and dismissNotification', async () => {
+    const largeIdStr = String(Number.MAX_SAFE_INTEGER);
+    const listClient = fakeClient([{ ...ROW, id: largeIdStr }]);
+    const [notification] = await listNotifications(listClient, 1);
+    expect(notification.id).toBe(Number.MAX_SAFE_INTEGER);
+
+    const markClient = fakeClient([], 1);
+    expect(await markNotificationAsRead(markClient, 1, notification.id)).toBe(true);
+    expect(markClient.query.mock.calls[0][1]).toEqual([1, Number.MAX_SAFE_INTEGER]);
+
+    const dismissClient = fakeClient([], 1);
+    expect(await dismissNotification(dismissClient, 1, notification.id)).toBe(true);
+    expect(dismissClient.query.mock.calls[0][1]).toEqual([1, Number.MAX_SAFE_INTEGER]);
+  });
+
+  it('rejects a row whose BIGSERIAL id exceeds Number.MAX_SAFE_INTEGER', async () => {
+    const client = fakeClient([{ ...ROW, id: '9007199254740992' }]);
+    await expect(listNotifications(client, 1)).rejects.toThrow(RangeError);
+  });
+
+  it('rejects unsafe ids in markNotificationAsRead and dismissNotification', async () => {
+    const client = fakeClient([], 1);
+    await expect(markNotificationAsRead(client, 1, Number.MAX_SAFE_INTEGER + 1)).rejects.toThrow(
+      RangeError,
+    );
+    await expect(dismissNotification(client, 1, Number.MAX_SAFE_INTEGER + 1)).rejects.toThrow(
+      RangeError,
+    );
+    expect(client.query).not.toHaveBeenCalled();
   });
 });
 

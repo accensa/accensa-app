@@ -1,4 +1,4 @@
--- 015_notifications.sql
+-- 016_notifications.sql
 --
 -- Merchant portal notification center (#923). Previously the table was only
 -- created lazily by ensureNotificationSchema() on every request; moving it

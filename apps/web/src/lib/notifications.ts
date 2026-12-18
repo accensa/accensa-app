@@ -60,9 +60,37 @@ interface NotificationRow {
   read_at: Date | string | null;
 }
 
+const MAX_SAFE_NOTIFICATION_ID = BigInt(Number.MAX_SAFE_INTEGER);
+
+/**
+ * Parses a Postgres `BIGSERIAL` notification id into a safe positive JS integer.
+ *
+ * Refuses non-integer values, non-positive values, and values above
+ * `Number.MAX_SAFE_INTEGER` (2^53 - 1) so precision loss can never silently
+ * corrupt an id across the database-to-API boundary.
+ */
+export function parseNotificationId(raw: string | number): number {
+  if (typeof raw === 'number') {
+    if (!Number.isSafeInteger(raw) || raw < 1) {
+      throw new RangeError(`Notification id is not a safe positive integer: ${raw}`);
+    }
+    return raw;
+  }
+  if (typeof raw !== 'string' || !/^[1-9]\d*$/.test(raw)) {
+    throw new RangeError(`Notification id is not a positive integer string: ${String(raw)}`);
+  }
+  const parsed = BigInt(raw);
+  if (parsed > MAX_SAFE_NOTIFICATION_ID) {
+    throw new RangeError(
+      `Notification id ${raw} exceeds Number.MAX_SAFE_INTEGER (${Number.MAX_SAFE_INTEGER})`,
+    );
+  }
+  return Number(parsed);
+}
+
 function fromRow(row: NotificationRow): Notification {
   return {
-    id: Number(row.id),
+    id: parseNotificationId(row.id),
     category: parseNotificationCategory(row.category) ?? 'system',
     title: row.title,
     body: row.body,
@@ -79,7 +107,7 @@ function fromRow(row: NotificationRow): Notification {
 }
 
 /**
- * The canonical notifications schema lives in `migrations/015_notifications.sql`.
+ * The canonical notifications schema lives in `migrations/016_notifications.sql`.
  * This runtime guard runs the DDL once per process so a code-provisioned
  * database still gets the table, while normal requests issue no DDL.
  */
@@ -221,11 +249,12 @@ export async function markNotificationAsRead(
   merchantId: number,
   id: number,
 ): Promise<boolean> {
+  const safeId = parseNotificationId(id);
   const res = await client.query(
     `UPDATE notifications
      SET read = true, read_at = now()
      WHERE merchant_id = $1 AND id = $2 AND read = false`,
-    [merchantId, id],
+    [merchantId, safeId],
   );
   return (res.rowCount ?? 0) > 0;
 }
@@ -244,9 +273,10 @@ export async function dismissNotification(
   merchantId: number,
   id: number,
 ): Promise<boolean> {
+  const safeId = parseNotificationId(id);
   const res = await client.query(`DELETE FROM notifications WHERE merchant_id = $1 AND id = $2`, [
     merchantId,
-    id,
+    safeId,
   ]);
   return (res.rowCount ?? 0) > 0;
 }

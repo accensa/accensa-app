@@ -51,9 +51,10 @@ describe('RefundPanelView', () => {
   });
 
   it('renders the outcome once done, with an explorer link', () => {
-    const html = render({ kind: 'done', outcome: { status: 'confirmed', hash: 'DEADBEEF' } });
+    const hash = 'DEADBEEF'.repeat(8);
+    const html = render({ kind: 'done', outcome: { status: 'confirmed', hash } });
     expect(html).toContain('Refund confirmed on-chain');
-    expect(html).toContain('/tx/DEADBEEF');
+    expect(html).toContain(`/tx/${hash}`);
   });
 
   it('renders a connect wallet button when no merchant wallet is connected', () => {
