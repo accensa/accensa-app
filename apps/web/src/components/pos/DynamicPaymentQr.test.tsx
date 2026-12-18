@@ -80,4 +80,19 @@ describe('DynamicPaymentQr', () => {
     expect(onConfirmed).toHaveBeenCalledTimes(1);
     expect(checkPaymentStatus).toHaveBeenCalledTimes(1);
   });
+
+  it('does not confirm payment without a status response', () => {
+    vi.useFakeTimers();
+    const onConfirmed = vi.fn();
+
+    render(<DynamicPaymentQr {...defaultProps} onPaymentConfirmed={onConfirmed} />);
+
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+
+    expect(screen.queryByText('Payment Confirmed!')).not.toBeInTheDocument();
+    expect(screen.getByText('Awaiting Payment')).toBeInTheDocument();
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
 });

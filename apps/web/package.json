@@ -25,6 +25,7 @@
     "@albedo-link/intent": "^0.13.0",
     "@creit.tech/stellar-wallets-kit": "^2.7.0",
     "@qrcode/react": "1.0.0-beta.3",
+    "@react-email/components": "^1.0.12",
     "@react-pdf/renderer": "^4.9.0",
     "@sentry/nextjs": "^11.14.0",
     "@stellar/freighter-api": "^6.0.1",
