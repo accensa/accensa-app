@@ -49,17 +49,21 @@ export default function POS() {
     setPaymentState('pending');
     setPaymentError(null);
     setLastSubmittedAmount(submittedAmount);
-    fetch('/api/pos/payments', {
+    void fetch('/api/pos/pay', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ amount: submittedAmount }),
     })
       .then(async (response) => {
-        if (response.ok) {
+        const body = (await response.json().catch(() => null)) as {
+          status?: unknown;
+          error?: unknown;
+        } | null;
+        if (response.ok && body?.status === 'paid') {
+          setPaidAmount(submittedAmount);
           setPaymentState('paid');
           return;
         }
-        const body = (await response.json().catch(() => null)) as { error?: unknown } | null;
         setPaymentError(
           typeof body?.error === 'string' && body.error ? body.error : 'Payment failed',
         );
@@ -79,16 +83,7 @@ export default function POS() {
       alert('You are offline. Transaction queued.');
     } else {
       alert(`Processing payment for $${display}`);
-      void fetch('/api/pos/pay', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amount: display }),
-      })
-        .then((res) => res.json())
-        .then((data: { status?: string }) => {
-          if (data?.status === 'paid') setPaidAmount(display);
-        })
-        .catch(() => {});
+      submitPayment(display);
     }
     setAmount('0');
   };

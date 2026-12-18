@@ -4,12 +4,9 @@ import { mintSessionCookie } from '../helpers/auth';
 /**
  * Functional e2e spec for the POS terminal (`src/pages/merchant/pos.tsx`).
  *
- * Source reality (read before writing, per the issue): the page renders a
- * keypad and, on Pay, `handleSubmit` only calls `window.alert(...)` and resets
- * the amount. It makes **no** network request, so there is no stubbed payment
- * response and no paid/failed terminal state. The two paid/failed cases the
- * issue asks for are therefore recorded as skipped, with the reason, rather
- * than faked against an API the page never calls. The page is read-only here.
+ * Source reality: the page renders a keypad and, on Pay, calls
+ * `/api/pos/pay` and shows the returned paid or failed state. The tests below
+ * stub that endpoint so they do not depend on a real payment provider.
  *
  * Accessibility gap (reported, not fixed): the amount is a plain `<div>`
  * ("Total Amount" / "$0.00") and the keypad buttons expose only their digit as
@@ -19,7 +16,7 @@ import { mintSessionCookie } from '../helpers/auth';
  */
 
 async function stubPaymentFailure(page: Page, message: string) {
-  await page.route('**/api/pos/payments', (route) =>
+  await page.route('**/api/pos/pay', (route) =>
     route.fulfill({
       status: 402,
       contentType: 'application/json',
@@ -80,10 +77,6 @@ test.describe('POS terminal', () => {
     await expect(page.getByText('$0.00', { exact: true })).toBeVisible();
   });
 
-  // From src/pages/merchant/pos.tsx: `handleSubmit` calls only
-  // `window.alert(...)`; there is no fetch, no payment API, and no paid or
-  // failed state. Both cases below are skipped with the reason instead of
-  // being asserted against behaviour that does not exist.
   test('shows the paid state returned by the stubbed payment API', async ({ page }) => {
     await openTerminal(page);
     await page.route('**/api/pos/pay', (route) =>
@@ -108,5 +101,23 @@ test.describe('POS terminal', () => {
 
     await expect(page.getByText('Paid: $0.25')).toBeVisible();
   });
-  test.skip('shows the failed state returned by the stubbed payment API', async () => {});
+  test('shows the failed state and lets the operator retry', async ({ page }) => {
+    await openTerminal(page);
+    await stubPaymentFailure(page, 'Card declined');
+    await page.goto('/merchant/pos');
+    await page.getByRole('button', { name: '2' }).click();
+    await page.getByRole('button', { name: '5' }).click();
+    await expect(page.getByText('$0.25', { exact: true })).toBeVisible();
+
+    const dialogText = page.waitForEvent('dialog').then(async (dialog) => {
+      const message = dialog.message();
+      await dialog.accept();
+      return message;
+    });
+    await page.getByRole('button', { name: 'Pay' }).click();
+    expect(await dialogText).toBe('Processing payment for $0.25');
+
+    await expect(page.getByText('Card declined')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+  });
 });
