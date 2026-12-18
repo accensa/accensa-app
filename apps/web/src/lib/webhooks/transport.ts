@@ -1,4 +1,5 @@
 import { logger } from '../log.ts';
+import { WebhookSigningError } from './errors.ts';
 import { signBody } from './signing.ts';
 
 export interface DeliveryAttemptOutcome {
@@ -6,6 +7,7 @@ export interface DeliveryAttemptOutcome {
   error: string | null;
   retryAfter: string | null;
   transportError: boolean;
+  signingError: boolean;
   durationMs: number;
 }
 
@@ -15,8 +17,9 @@ export interface DeliveryAttemptOutcome {
  * way (the race covers fetch implementations that ignore `signal`). The wire
  * body itself is sent unchanged.
  *
- * Never throws — signing, transport, and timeout failures collapse into a
- * retryable outcome, exactly as the pre-#350 inline block did.
+ * Never throws — transport and timeout failures collapse into a retryable
+ * `transportError` outcome, while signing failures are flagged as a
+ * non-retryable `signingError` configuration failure.
  */
 export async function attemptDelivery(input: {
   id: string | number;
@@ -31,6 +34,7 @@ export async function attemptDelivery(input: {
   let error: string | null = null;
   let retryAfter: string | null = null;
   let transportError = false;
+  let signingError = false;
 
   try {
     const timestamp = String(Math.floor(Date.now() / 1000));
@@ -68,10 +72,28 @@ export async function attemptDelivery(input: {
       clearTimeout(timer);
     }
   } catch (e) {
-    transportError = true;
-    error = e instanceof Error ? e.message : 'transport error';
-    logger.warn('Webhook delivery attempt failed', { id: input.id, error, transportError: true });
+    if (e instanceof WebhookSigningError) {
+      signingError = true;
+      error = e.message;
+      logger.error('Webhook signing failed due to configuration error', {
+        id: input.id,
+        cause: 'configuration',
+        signingError: true,
+        error,
+      });
+    } else {
+      transportError = true;
+      error = e instanceof Error ? e.message : 'transport error';
+      logger.warn('Webhook delivery attempt failed', { id: input.id, error, transportError: true });
+    }
   }
 
-  return { statusCode, error, retryAfter, transportError, durationMs: Date.now() - startedAt };
+  return {
+    statusCode,
+    error,
+    retryAfter,
+    transportError,
+    signingError,
+    durationMs: Date.now() - startedAt,
+  };
 }

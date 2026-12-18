@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useCheckout } from '../../context/CheckoutContext';
+import { fromStroops, toStroops } from '../../src/lib/money';
 import TaxLineItem from './TaxLineItem';
 import type {
   MerchantTaxRule,
@@ -46,10 +47,13 @@ export default function TipSelector({
   } = useCheckout();
   const [customOpen, setCustomOpen] = useState(false);
   const [customInput, setCustomInput] = useState('');
-  const [calculatedTax, setCalculatedTax] = useState(0);
+  const [calculatedTax, setCalculatedTax] = useState('0.00');
 
   const hasTaxInputs = Boolean(country || postalCode || taxRule);
-  const activeTax = hasTaxInputs ? calculatedTax : 0;
+  const activeTax = hasTaxInputs ? calculatedTax : '0.00';
+  const totalStroops = (toStroops(total.toFixed(2)) ?? 0n) + (toStroops(activeTax) ?? 0n);
+  const [totalWhole, totalFrac = ''] = fromStroops(totalStroops).split('.');
+  const displayTotal = `${totalWhole}.${totalFrac.slice(0, 2)}`;
 
   if (!tipEnabled) {
     if (!hasTaxInputs) return null;
@@ -64,7 +68,7 @@ export default function TipSelector({
             <span data-testid="checkout-subtotal">{subtotal.toFixed(2)}</span>
           </div>
           <TaxLineItem
-            subtotal={subtotal}
+            subtotal={subtotal.toFixed(2)}
             country={country}
             postalCode={postalCode}
             classification={classification}
@@ -76,7 +80,7 @@ export default function TipSelector({
           />
           <div className="flex justify-between font-semibold text-gray-900">
             <span>Total</span>
-            <span data-testid="checkout-total">{(total + activeTax).toFixed(2)}</span>
+            <span data-testid="checkout-total">{displayTotal}</span>
           </div>
         </div>
       </div>
@@ -180,7 +184,7 @@ export default function TipSelector({
         </div>
         {Boolean(country || postalCode || taxRule) && (
           <TaxLineItem
-            subtotal={subtotal}
+            subtotal={subtotal.toFixed(2)}
             country={country}
             postalCode={postalCode}
             classification={classification}
@@ -193,7 +197,7 @@ export default function TipSelector({
         )}
         <div className="flex justify-between font-semibold text-gray-900">
           <span>Total</span>
-          <span data-testid="checkout-total">{(total + activeTax).toFixed(2)}</span>
+          <span data-testid="checkout-total">{displayTotal}</span>
         </div>
       </div>
     </div>

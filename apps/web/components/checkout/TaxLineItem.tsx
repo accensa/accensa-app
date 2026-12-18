@@ -9,7 +9,7 @@ import {
 } from '../../src/lib/tax/taxService';
 
 export interface TaxLineItemProps {
-  subtotal: number;
+  subtotal: string;
   country?: string;
   postalCode?: string;
   classification?: ProductTaxClassification;
@@ -57,9 +57,9 @@ export default function TaxLineItem({
   return (
     <div className={className} data-testid="checkout-tax-line">
       <span data-testid="checkout-tax-label">
-        {label} ({tax.percentage.toFixed(2)}%)
+        {label} ({tax.accountingExport.rate_formatted})
       </span>
-      <span data-testid="checkout-tax-amount">${tax.amount.toFixed(2)}</span>
+      <span data-testid="checkout-tax-amount">${tax.amount}</span>
     </div>
   );
 }
