@@ -100,7 +100,8 @@ export async function getExchangeRates(
   for (const provider of [fetchCoinGecko, fetchFallback]) {
     try {
       const rates = await provider(fetchImpl);
-      cachedSnapshot = { ...rates, fetchedAt: new Date(now).toISOString() };
+      const fetchedAt = new Date(options.now ?? Date.now()).toISOString();
+      cachedSnapshot = { ...rates, fetchedAt };
       return { ...cachedSnapshot, stale: false };
     } catch {
       // Try the next provider; a stale snapshot is returned only if all fail.
@@ -108,7 +109,8 @@ export async function getExchangeRates(
   }
 
   if (cachedSnapshot) {
-    const snapshotAgeMs = now - Date.parse(cachedSnapshot.fetchedAt);
+    const checkNow = options.now ?? Date.now();
+    const snapshotAgeMs = checkNow - Date.parse(cachedSnapshot.fetchedAt);
     if (Number.isFinite(snapshotAgeMs) && snapshotAgeMs <= MAX_STALE_AGE_MS) {
       return { ...cachedSnapshot, stale: true };
     }

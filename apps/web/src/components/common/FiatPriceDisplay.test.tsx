@@ -9,7 +9,7 @@ const snapshot = {
   xlmUsd: 25,
   usdcUsd: 1,
   fiatPerUsd: { USD: 1, EUR: 1.2, GBP: 0.8, NGN: 1500, BRL: 5, JPY: 150 },
-  fetchedAt: '2026-10-18T00:00:00.000Z',
+  fetchedAt: new Date().toISOString(),
   provider: 'test rates',
 };
 
