@@ -379,8 +379,9 @@ function reportToConsole(error: unknown, payload?: SettleHookPayload): void {
  * {@link createSettleHook} — it receives the settle result as ground truth
  * rather than reading it back off the wire.
  */
-export interface AccensaMiddlewareOptions<Req extends AttributableRequest = Request>
-  extends AccensaHookOptions {
+export interface AccensaMiddlewareOptions<
+  Req extends AttributableRequest = Request,
+> extends AccensaHookOptions {
   /**
    * Derives what to attribute the payment to.
    *
