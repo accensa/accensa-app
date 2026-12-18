@@ -39,6 +39,7 @@ export function toStroops(amount: string): bigint | null {
   const match = /^(-?)(\d+)(?:\.(\d*))?$/.exec(amount.trim());
   if (!match) return null;
   const [, sign, whole, frac = ''] = match;
+  if (frac.length > SCALE) return null;
   const padded = (frac + '0'.repeat(SCALE)).slice(0, SCALE);
   const value = BigInt(whole) * SCALE_FACTOR + BigInt(padded || '0');
   return sign === '-' ? -value : value;

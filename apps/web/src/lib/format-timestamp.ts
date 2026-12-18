@@ -35,12 +35,18 @@
  * in every caller. The resolved value is used for both the formatter and the suffix,
  * so the digits and the label can never disagree.
  */
+const warnedTimezones = new Set<string>();
+
 function resolveTimezone(timezone: string): string {
   const candidate = timezone || 'UTC';
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: candidate });
     return candidate;
   } catch {
+    if (!warnedTimezones.has(candidate)) {
+      warnedTimezones.add(candidate);
+      console.warn(`Invalid timezone "${timezone}", falling back to UTC`);
+    }
     return 'UTC';
   }
 }

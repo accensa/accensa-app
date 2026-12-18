@@ -36,6 +36,12 @@ describe('toStroops / fromStroops', () => {
     expect(toStroops('abc')).toBeNull();
     expect(toStroops('')).toBeNull();
   });
+
+  it('refuses amounts with more than seven decimals', () => {
+    expect(toStroops('1.1234567')).toBe(11_234_567n);
+    expect(toStroops('1.12345678')).toBeNull();
+    expect(toStroops('-1.12345678')).toBeNull();
+  });
 });
 
 describe('formatPrice', () => {
