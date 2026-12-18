@@ -68,6 +68,12 @@ describe('chunkRows', () => {
   it('returns nothing for no rows', () => {
     expect(chunkRows([], 100)).toEqual([]);
   });
+
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])('refuses a size of %s', (size) => {
+    expect(() => chunkRows([1, 2, 3], size)).toThrow(
+      `chunkRows: size must be a positive integer, got '${size}'`,
+    );
+  });
 });
 
 describe('buildBatchInsertSql', () => {

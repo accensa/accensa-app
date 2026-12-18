@@ -19,9 +19,9 @@ export async function alertCspViolation(report: CspViolation): Promise<void> {
   const webhookUrl = process.env.SECURITY_ALERT_WEBHOOK_URL;
   if (!webhookUrl) return;
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2_000);
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2_000);
     await fetch(webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -31,8 +31,9 @@ export async function alertCspViolation(report: CspViolation): Promise<void> {
       }),
       signal: controller.signal,
     });
-    clearTimeout(timeout);
   } catch {
     // Alert delivery must not change the response to the browser.
+  } finally {
+    clearTimeout(timeout);
   }
 }
