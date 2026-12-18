@@ -114,7 +114,7 @@ describe('SecureChat', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       'New encrypted session created for this wallet.',
     );
-    expect(mockClient.unlock).toHaveBeenCalledWith(ADDRESS);
+    expect(mockClient.unlock).toHaveBeenCalledWith(ADDRESS, expect.any(Function));
     expect(screen.getByText(TRUNCATED)).toBeInTheDocument();
     expect(screen.getByText(/No messages yet/)).toBeInTheDocument();
     expect(screen.getByLabelText('Support message')).toBeInTheDocument();
@@ -173,7 +173,9 @@ describe('SecureChat', () => {
     const consoleError = vi.spyOn(console, 'error');
     const { container, unmount } = render(<SecureChat />);
 
-    await waitFor(() => expect(mockClient.unlock).toHaveBeenCalledWith(ADDRESS));
+    await waitFor(() =>
+      expect(mockClient.unlock).toHaveBeenCalledWith(ADDRESS, expect.any(Function)),
+    );
     unmount();
     await act(async () => {
       unlock.resolve({ kind: 'unlocked', fresh: true });
