@@ -10,6 +10,7 @@ import {
   AccensaError,
   AccensaNetworkError,
 } from './errors';
+import { signSettlementPayload } from './signing';
 import type { Settlement } from '../settlement';
 
 /** Path the Accensa app exposes for merchant-reported route attribution. */
@@ -92,6 +93,31 @@ export function toSettleHookPayload(settlement: Settlement): SettleHookPayload {
     network: settlement.network,
     reported_at: new Date().toISOString(),
   };
+}
+
+/** A wire settlement report stamped at send time together with its exact signed bytes. */
+export interface SignedSettleReport {
+  body: SettleHookPayload;
+  payload: string;
+  signatureHex: string;
+}
+
+/**
+ * Stamps `reported_at` at send time, serializes the wire body, and signs the
+ * exact bytes sent to `/api/hook/settle`.
+ *
+ * Called once per delivery attempt so a retry after backoff carries a fresh
+ * `reported_at` inside the signed body instead of replaying stale signed bytes.
+ */
+export async function signSettleReport(
+  base: SettleHookPayload,
+  privateKeyHex: string,
+  now: () => Date = () => new Date(),
+): Promise<SignedSettleReport> {
+  const body: SettleHookPayload = { ...base, reported_at: now().toISOString() };
+  const payload = JSON.stringify(body);
+  const signatureHex = await signSettlementPayload(payload, privateKeyHex);
+  return { body, payload, signatureHex };
 }
 
 /**

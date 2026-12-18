@@ -127,8 +127,20 @@ export class DelegatingZanzibarClient implements ZanzibarClient {
     return this.local.check(object, permission, user);
   }
 
-  list(object: string): Promise<TupleKey[]> {
-    return this.remote ? this.remote.list(object) : this.local.list(object);
+  async list(object: string): Promise<TupleKey[]> {
+    if (this.remote) {
+      try {
+        return await this.remote.list(object);
+      } catch {
+        // Mirror `check`: during a SpiceDB outage, return the local Postgres
+        // `role_tuples` store rather than throwing on the roles page. This list
+        // is partial with respect to any remote-only or un-replicated cluster
+        // tuples (such as group memberships written only to SpiceDB), so it
+        // reflects only locally persisted tuples until the cluster recovers.
+        return this.local.list(object);
+      }
+    }
+    return this.local.list(object);
   }
 }
 

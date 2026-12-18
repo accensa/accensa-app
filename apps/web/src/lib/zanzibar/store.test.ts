@@ -12,6 +12,9 @@ function fakeClient(rows: { relation: string; user: string }[]) {
   return {
     query: vi.fn(async (sql: string, params: unknown[]) => {
       expect(sql).toContain('role_tuples');
+      if (params.length === 1) {
+        return { rows: rows.map((r) => ({ relation: r.relation, user: r.user })) };
+      }
       const [, user] = params as [number, string];
       return { rows: rows.filter((r) => r.user === user).map((r) => ({ relation: r.relation })) };
     }),
@@ -57,6 +60,31 @@ describe('PostgresZanzibarStore (#180)', () => {
     };
     const client = new DelegatingZanzibarClient(remote as never, local as never);
     expect(await client.check('merchant:1', PERMISSIONS.EDIT_MERCHANT, 'user:u_abc')).toBe(true);
+  });
+
+  it('falls back to the local list on SpiceDB failure without retrying or merging', async () => {
+    const local = new PostgresZanzibarStore(
+      fakeClient([{ relation: 'editor', user: 'user:u_abc' }]) as never,
+    );
+    const remoteList = vi.fn().mockRejectedValue(new Error('cluster unreachable'));
+    const remote = { check: vi.fn(), list: remoteList };
+    const client = new DelegatingZanzibarClient(remote as never, local as never);
+
+    const tuples = await client.list('merchant:1');
+
+    expect(remoteList).toHaveBeenCalledTimes(1);
+    expect(tuples).toEqual([{ object: 'merchant:1', relation: 'editor', user: 'user:u_abc' }]);
+  });
+
+  it('returns only the remote list when SpiceDB succeeds', async () => {
+    const local = new PostgresZanzibarStore(
+      fakeClient([{ relation: 'viewer', user: 'user:u_local' }]) as never,
+    );
+    const remoteTuples = [{ object: 'merchant:1', relation: 'owner', user: 'user:u_remote' }];
+    const remote = { check: vi.fn(), list: vi.fn().mockResolvedValue(remoteTuples) };
+    const client = new DelegatingZanzibarClient(remote as never, local as never);
+
+    expect(await client.list('merchant:1')).toEqual(remoteTuples);
   });
 });
 

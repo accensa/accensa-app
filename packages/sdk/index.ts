@@ -10,13 +10,14 @@ import {
 } from './settlement';
 import { AccensaError, AccensaNetworkError } from './src/errors';
 import { fetchWithRetry, type RetryOptions } from './retry';
-import { signSettlementPayload } from './src/signing';
 import {
   SETTLE_ENDPOINT,
   settleEndpointUrl,
+  signSettleReport,
   toSettleHookPayload,
   toSettleReportError,
   type SettleHookPayload,
+  type SignedSettleReport,
 } from './src/settle-report';
 
 export { verifyReceipt, buildBatch, receiptLeaf, MAX_PROOF_LEN, type BatchInfo } from './merkle';
@@ -211,6 +212,8 @@ export interface AccensaHookOptions {
   timeoutMs?: number;
   /** Injected in tests. Defaults to global fetch. */
   fetchImpl?: typeof fetch;
+  /** Clock used to stamp `reported_at` at send time. Defaults to `() => new Date()`. */
+  now?: () => Date;
   /**
    * Retry policy for delivering the report (#123). Defaults to 3 retries
    * with exponential backoff starting at 200ms; a 4xx response from the
@@ -306,11 +309,36 @@ export async function reportSettlement(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 
+  const clock = opts.now ?? (() => new Date());
+  const baseBody = body;
+  const baseHeaders: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(opts.keyId ? { 'X-Key-Id': opts.keyId } : {}),
+  };
+  let signingError: unknown;
+
+  // Stamp `reported_at` and sign the serialized bytes on each attempt so a
+  // retry after backoff carries a fresh timestamp rather than replaying stale
+  // signed bytes past the indexer's five-minute window.
+  const signedFetch: typeof fetch = async (input, init) => {
+    let signed: SignedSettleReport;
+    try {
+      signed = await signSettleReport(baseBody, opts.privateKeyHex, clock);
+    } catch (error) {
+      signingError = error;
+      const abort = new Error('Signing failed');
+      abort.name = 'AbortError';
+      throw abort;
+    }
+    body = signed.body;
+    return doFetch(input, {
+      ...init,
+      headers: { ...baseHeaders, 'X-Signature': signed.signatureHex },
+      body: signed.payload,
+    });
+  };
+
   try {
-    const payload = JSON.stringify(body);
-
-    const signatureHex = await signSettlementPayload(payload, opts.privateKeyHex);
-
     // A transient 5xx from the indexer (or a dropped connection) is retried
     // with exponential backoff (#123) — a 4xx, or the abort above firing,
     // still fails on the first attempt, since retrying either changes nothing.
@@ -318,19 +346,14 @@ export async function reportSettlement(
       url,
       {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Signature': signatureHex,
-          ...(opts.keyId ? { 'X-Key-Id': opts.keyId } : {}),
-        },
-        body: payload,
+        headers: baseHeaders,
         signal: controller.signal,
       },
-      { fetchImpl: doFetch, ...opts.retry },
+      { fetchImpl: signedFetch, ...opts.retry },
     );
     return true;
   } catch (error) {
-    report(toSettleReportError(error, settlement.txHash, url), body);
+    report(toSettleReportError(signingError ?? error, settlement.txHash, url), body);
     return false;
   } finally {
     clearTimeout(timer);
@@ -356,9 +379,8 @@ function reportToConsole(error: unknown, payload?: SettleHookPayload): void {
  * {@link createSettleHook} — it receives the settle result as ground truth
  * rather than reading it back off the wire.
  */
-export interface AccensaMiddlewareOptions<
-  Req extends AttributableRequest = Request,
-> extends AccensaHookOptions {
+export interface AccensaMiddlewareOptions<Req extends AttributableRequest = Request>
+  extends AccensaHookOptions {
   /**
    * Derives what to attribute the payment to.
    *
