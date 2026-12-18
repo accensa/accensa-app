@@ -148,6 +148,27 @@ describe('SecureChatClient', () => {
     expect(result).toEqual({ kind: 'locked', reason: 'different-wallet' });
   });
 
+  it.each([
+    ['uppercase', 'lowercase', WALLET_A, WALLET_A.toLowerCase()],
+    ['lowercase', 'uppercase', WALLET_A.toLowerCase(), WALLET_A],
+  ])(
+    'unlocks a transcript stored %s when the wallet reports %s',
+    async (_stored, _reported, storedAddress, walletAddress) => {
+      const storage = new MemoryStorage();
+      const first = new SecureChatClient(storage, FAST_ITERATIONS);
+      await first.unlock(storedAddress);
+      await first.send('private');
+
+      const second = new SecureChatClient(storage, FAST_ITERATIONS);
+      const result = await second.unlock(walletAddress);
+
+      expect(result).toEqual({ kind: 'unlocked', fresh: false });
+      expect(second.merchantAddress).toBe(storedAddress);
+      // Decrypting proves the key was derived from the stored spelling.
+      expect(await second.read(second.messages[0])).toBe('private');
+    },
+  );
+
   it('encrypts messages so storage never holds plaintext', async () => {
     const storage = new MemoryStorage();
     const client = new SecureChatClient(storage, FAST_ITERATIONS);
