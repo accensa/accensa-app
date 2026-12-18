@@ -25,6 +25,9 @@
  *  - a key indented exactly two spaces is a job id, and its body runs until the
  *    next two-space key;
  *  - inside a job's body, `timeout-minutes` is a key indented four spaces.
+ *  - a job whose body has a four-space `uses:` calls a reusable workflow.
+ *    GitHub rejects `timeout-minutes` on such a job, so the cap has to live
+ *    on the called workflow's own jobs and the caller is exempt here.
  *
  * Reading only after `jobs:` is what keeps the `on:`, `concurrency:` and
  * `permissions:` blocks — which also contain two-space keys — out of the result.
@@ -52,17 +55,16 @@ function workflowFiles() {
 /**
  * Split workflow source into jobs.
  *
- * Returns `{ id, line, timeout, uses }` per job, where `line` is the 1-based
- * line of the job key, `timeout` is the raw value of `timeout-minutes` (or
- * `null` when the job does not declare one), and `uses` is `true` for reusable
- * workflow caller jobs (`jobs.<id>.uses`), which GitHub Actions does not allow
- * to declare `timeout-minutes` on the caller side.
+ * Returns `{ id, line, timeout, reusable }` per job, where `line` is the
+ * 1-based line of the job key, `timeout` is the raw value of `timeout-minutes`
+ * (or `null` when the job does not declare one) and `reusable` is true when the
+ * job calls a reusable workflow through `uses:`.
  */
 export function parseJobs(source) {
-  /** @type {{ id: string, line: number, timeout: string | null, uses: boolean }[]} */
+  /** @type {{ id: string, line: number, timeout: string | null, reusable: boolean }[]} */
   const jobs = [];
   let inJobs = false;
-  /** @type {{ id: string, line: number, timeout: string | null, uses: boolean } | null} */
+  /** @type {{ id: string, line: number, timeout: string | null, reusable: boolean } | null} */
   let current = null;
 
   source.split(/\r?\n/).forEach((line, index) => {
@@ -83,7 +85,7 @@ export function parseJobs(source) {
 
     const jobKey = /^ {2}([A-Za-z0-9_-]+):\s*(?:#.*)?$/.exec(line);
     if (jobKey) {
-      current = { id: jobKey[1], line: index + 1, timeout: null, uses: false };
+      current = { id: jobKey[1], line: index + 1, timeout: null, reusable: false };
       jobs.push(current);
       return;
     }
@@ -93,7 +95,7 @@ export function parseJobs(source) {
     const timeout = /^ {4}timeout-minutes:\s*(\S+)/.exec(line);
     if (timeout) current.timeout = timeout[1];
 
-    if (/^ {4}uses:\s*\S+/.test(line)) current.uses = true;
+    if (/^ {4}uses:\s*\S/.test(line)) current.reusable = true;
   });
 
   return jobs;
@@ -106,7 +108,7 @@ function jobsOf(file) {
 test('every job in .github/workflows/ declares timeout-minutes', () => {
   const missing = workflowFiles().flatMap((file) =>
     jobsOf(file)
-      .filter((job) => !job.uses && job.timeout === null)
+      .filter((job) => job.timeout === null && !job.reusable)
       .map((job) => `${file}:${job.line} job "${job.id}"`),
   );
 
@@ -175,14 +177,31 @@ test('the parser reads job keys and ignores on:, concurrency: and permissions:',
     '    runs-on: ubuntu-latest',
     '    steps:',
     '      - run: echo "hi"',
-    '  reusable:',
-    '    uses: org/repo/.github/workflows/shared.yml@abc123',
     '',
   ].join('\n');
 
   assert.deepEqual(parseJobs(sample), [
-    { id: 'bounded', line: 11, timeout: '10', uses: false },
-    { id: 'unbounded', line: 16, timeout: null, uses: false },
-    { id: 'reusable', line: 20, timeout: null, uses: true },
+    { id: 'bounded', line: 11, timeout: '10', reusable: false },
+    { id: 'unbounded', line: 16, timeout: null, reusable: false },
   ]);
+});
+
+test('a reusable-workflow caller is exempt, a plain job is not', () => {
+  const jobs = parseJobs(
+    [
+      'jobs:',
+      '  scan:',
+      '    uses: org/repo/.github/workflows/x.yml@abc',
+      '  build:',
+      '    runs-on: ubuntu-latest',
+      '',
+    ].join('\n'),
+  );
+  assert.deepEqual(
+    jobs.map(({ id, reusable, timeout }) => ({ id, reusable, timeout })),
+    [
+      { id: 'scan', reusable: true, timeout: null },
+      { id: 'build', reusable: false, timeout: null },
+    ],
+  );
 });
