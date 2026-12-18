@@ -58,7 +58,7 @@ describe('Landing page vault contract section (#625)', () => {
   });
 
   it('renders vault section with explorer link and matching contract id when configured', () => {
-    const customVaultId = 'CADQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQP5KR';
+    const customVaultId = 'CADQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQP5KR';
     process.env.NEXT_PUBLIC_REFUND_VAULT_ID = customVaultId;
 
     render(<Landing />);

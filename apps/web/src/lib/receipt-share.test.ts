@@ -8,6 +8,7 @@ describe('receipt sharing', () => {
     expect(links.ogImageUrl).toBe(
       `https://merchant.example/api/og/receipt?txHash=${'a'.repeat(64)}`,
     );
+    expect(links.imageUrl).not.toBe(links.ogImageUrl);
     expect(links.x).toContain('twitter.com/intent/tweet');
     expect(links.warpcast).toContain('warpcast.com/~/compose');
     expect(links.bluesky).toContain('bsky.app/intent/compose');

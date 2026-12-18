@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { STELLAR_EXPERT_ORIGIN, explorerTxUrl } from '../src/lib/explorer';
 import { receiptExplorerUrl } from './receipt-explorer-url';
 
-const TX_HASH = 'abc123def456';
+const TX_HASH = 'abc123def456'.padEnd(64, '0');
 
 describe('receiptExplorerUrl', () => {
   it('uses the public explorer path for an explicitly mainnet receipt', () => {

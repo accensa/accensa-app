@@ -26,6 +26,90 @@ describe('evaluatePaymentRisk', () => {
     ).toMatchObject({ score: 0, requiresManualReview: false });
   });
 
+  it.each([
+    {
+      label: 'narrower window above limit',
+      windowMinutes: 5,
+      failedAttemptsInWindow: 6,
+      expectedScore: 20,
+      expectedReasons: ['More than 5 failed attempts in 5 minutes'],
+    },
+    {
+      label: 'narrower window at limit',
+      windowMinutes: 5,
+      failedAttemptsInWindow: 5,
+      expectedScore: 0,
+      expectedReasons: [],
+    },
+    {
+      label: 'equal window above limit',
+      windowMinutes: 15,
+      failedAttemptsInWindow: 6,
+      expectedScore: 20,
+      expectedReasons: ['More than 5 failed attempts in 15 minutes'],
+    },
+    {
+      label: 'equal window at limit',
+      windowMinutes: 15,
+      failedAttemptsInWindow: 5,
+      expectedScore: 0,
+      expectedReasons: [],
+    },
+    {
+      label: 'wider window above scaled limit',
+      windowMinutes: 30,
+      failedAttemptsInWindow: 11,
+      expectedScore: 20,
+      expectedReasons: ['More than 10 failed attempts in 30 minutes'],
+    },
+    {
+      label: 'wider window at scaled limit',
+      windowMinutes: 30,
+      failedAttemptsInWindow: 10,
+      expectedScore: 0,
+      expectedReasons: [],
+    },
+    {
+      label: 'non-multiple wider window rounds scaled limit up',
+      windowMinutes: 20,
+      failedAttemptsInWindow: 8,
+      expectedScore: 20,
+      expectedReasons: ['More than 7 failed attempts in 20 minutes'],
+    },
+    {
+      label: 'non-multiple wider window at ceiling limit',
+      windowMinutes: 20,
+      failedAttemptsInWindow: 7,
+      expectedScore: 0,
+      expectedReasons: [],
+    },
+    {
+      label: 'non-positive window is ignored',
+      windowMinutes: 0,
+      failedAttemptsInWindow: 50,
+      expectedScore: 0,
+      expectedReasons: [],
+    },
+    {
+      label: 'non-finite window is ignored',
+      windowMinutes: Number.POSITIVE_INFINITY,
+      failedAttemptsInWindow: 50,
+      expectedScore: 0,
+      expectedReasons: [],
+    },
+  ])(
+    'evaluates velocity for $label',
+    ({ windowMinutes, failedAttemptsInWindow, expectedScore, expectedReasons }) => {
+      const result = evaluatePaymentRisk({
+        windowMinutes,
+        failedAttemptsInWindow,
+      });
+
+      expect(result.score).toBe(expectedScore);
+      expect(result.reasons).toEqual(expectedReasons);
+    },
+  );
+
   it('caches provider lookups for the configured lifetime', async () => {
     let calls = 0;
     const provider = createCachedIpReputationProvider(

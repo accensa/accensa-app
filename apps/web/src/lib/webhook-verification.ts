@@ -34,59 +34,28 @@ export function verifyOutboundWebhookDelivery(
   signature: string,
   secret: string,
 ): boolean {
-  return verifyWebhookSignature(body, signature, secret) as boolean;
+  return verifyWebhookSignature(body, signature, secret);
 }
 
 /**
- * Verify the HMAC-SHA256 signature of an incoming webhook request or body/signature pair.
+ * Verify the HMAC-SHA256 signature of a raw webhook body/signature pair.
  *
  * A timestamp may be supplied via the options argument (or the shorthand fourth
- * argument) or is read from `x-webhook-timestamp` on a Request. When no timestamp
- * is present the original bare-body signature is verified, so existing senders
- * keep working; when one is present the signature must cover the timestamp too.
+ * argument). When no timestamp is present the original bare-body signature is
+ * verified, so existing senders keep working; when one is present the signature
+ * must cover the timestamp too.
  */
 export function verifyWebhookSignature(
-  bodyOrRequest: string | Buffer | Request,
-  secretOrSignature?: string | null | undefined,
-  optionsOrSecret?: WebhookVerificationOptions | WebhookTimestamp | string | null | number,
-  toleranceOrOptions?: number | WebhookVerificationOptions | null | undefined,
+  body: string | Buffer,
+  signature: string | null | undefined,
+  secret: string | null | undefined,
+  optionsOrTimestamp?: WebhookVerificationOptions | WebhookTimestamp | null,
   toleranceSeconds?: number,
-): boolean | Promise<boolean> {
-  if (bodyOrRequest instanceof Request) {
-    const request = bodyOrRequest;
-    const secret = secretOrSignature as string | undefined;
-    if (!secret || typeof secret !== 'string' || secret.trim() === '') {
-      return Promise.resolve(false);
-    }
-    const signature = request.headers.get(WEBHOOK_SIGNATURE_HEADER);
-    const options = normalizeOptions(
-      optionsOrSecret as WebhookVerificationOptions | WebhookTimestamp | null | undefined,
-      typeof toleranceOrOptions === 'number' ? toleranceOrOptions : undefined,
-    );
-    const timestamp = options.timestamp ?? request.headers.get(WEBHOOK_TIMESTAMP_HEADER);
-    const tolerance = options.tolerance ?? DEFAULT_WEBHOOK_TOLERANCE_SECONDS;
-
-    return (async () => {
-      if (!signature) return false;
-      try {
-        const body = await request.text();
-        return verifySignatureInternal(body, signature, secret, timestamp, tolerance);
-      } catch {
-        return false;
-      }
-    })();
-  }
-
-  const body = bodyOrRequest;
-  const signature = secretOrSignature as string | undefined;
-  const secret = optionsOrSecret as string | undefined;
-  const options = normalizeOptions(
-    toleranceOrOptions as WebhookVerificationOptions | WebhookTimestamp | null | undefined,
-    toleranceSeconds,
-  );
-
+): boolean {
   if (!signature || typeof signature !== 'string' || signature.trim() === '') return false;
   if (!secret || typeof secret !== 'string' || secret.trim() === '') return false;
+
+  const options = normalizeOptions(optionsOrTimestamp, toleranceSeconds);
   return verifySignatureInternal(
     body,
     signature,
@@ -94,6 +63,36 @@ export function verifyWebhookSignature(
     options.timestamp,
     options.tolerance ?? DEFAULT_WEBHOOK_TOLERANCE_SECONDS,
   );
+}
+
+/**
+ * Verify the HMAC-SHA256 signature of an incoming webhook `Request`.
+ *
+ * Reads the request body at most once. The signature is read from
+ * `x-webhook-signature` and the optional timestamp is taken from options or
+ * `x-webhook-timestamp`.
+ */
+export async function verifyWebhookRequestSignature(
+  request: Request,
+  secret: string | null | undefined,
+  optionsOrTimestamp?: WebhookVerificationOptions | WebhookTimestamp | null,
+  toleranceSeconds?: number,
+): Promise<boolean> {
+  if (!secret || typeof secret !== 'string' || secret.trim() === '') return false;
+
+  const signature = request.headers.get(WEBHOOK_SIGNATURE_HEADER);
+  if (!signature || signature.trim() === '') return false;
+
+  const options = normalizeOptions(optionsOrTimestamp, toleranceSeconds);
+  const timestamp = options.timestamp ?? request.headers.get(WEBHOOK_TIMESTAMP_HEADER);
+  const tolerance = options.tolerance ?? DEFAULT_WEBHOOK_TOLERANCE_SECONDS;
+
+  try {
+    const body = await request.text();
+    return verifySignatureInternal(body, signature, secret, timestamp, tolerance);
+  } catch {
+    return false;
+  }
 }
 
 function normalizeOptions(

@@ -92,6 +92,53 @@ describe('validateCoupon', () => {
     expect(result.ok).toBe(true);
   });
 
+  it('treats a date-only expiry as valid through 23:59:59.999Z on that date', () => {
+    const dateOnlyCoupon = coupon({ expiresAt: '2026-12-31' });
+
+    const atStartOfDay = validateCoupon(dateOnlyCoupon, {
+      orderAmount: '100',
+      now: Date.parse('2026-12-31T00:00:00.000Z'),
+    });
+    expect(atStartOfDay.ok).toBe(true);
+
+    const atEndOfDay = validateCoupon(dateOnlyCoupon, {
+      orderAmount: '100',
+      now: Date.parse('2026-12-31T23:59:59.999Z'),
+    });
+    expect(atEndOfDay.ok).toBe(true);
+
+    const nextMidnight = validateCoupon(dateOnlyCoupon, {
+      orderAmount: '100',
+      now: Date.parse('2027-01-01T00:00:00.000Z'),
+    });
+    expect(nextMidnight).toEqual({
+      ok: false,
+      reason: 'expired',
+      message: 'This code has expired.',
+    });
+  });
+
+  it('preserves the exact cutoff for full ISO timestamps including timezone offsets', () => {
+    const utcTimestamp = coupon({ expiresAt: '2026-12-31T12:00:00Z' });
+    const offsetTimestamp = coupon({ expiresAt: '2026-12-31T14:00:00+02:00' });
+    const oneMsBefore = Date.parse('2026-12-31T11:59:59.999Z');
+    const exactCutoff = Date.parse('2026-12-31T12:00:00.000Z');
+
+    expect(validateCoupon(utcTimestamp, { orderAmount: '100', now: oneMsBefore }).ok).toBe(true);
+    expect(validateCoupon(utcTimestamp, { orderAmount: '100', now: exactCutoff })).toEqual({
+      ok: false,
+      reason: 'expired',
+      message: 'This code has expired.',
+    });
+
+    expect(validateCoupon(offsetTimestamp, { orderAmount: '100', now: oneMsBefore }).ok).toBe(true);
+    expect(validateCoupon(offsetTimestamp, { orderAmount: '100', now: exactCutoff })).toEqual({
+      ok: false,
+      reason: 'expired',
+      message: 'This code has expired.',
+    });
+  });
+
   it('rejects a coupon whose redemption limit is exhausted', () => {
     const result = validateCoupon(coupon({ maxRedemptions: 100, redeemedCount: 100 }), {
       orderAmount: '100',
