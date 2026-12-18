@@ -64,8 +64,16 @@ export interface PaymentRow {
   feeStroops?: string | null;
 }
 
-/** Splits rows into `size`-sized chunks; the last chunk may be smaller. */
+/**
+ * Splits rows into `size`-sized chunks; the last chunk may be smaller.
+ *
+ * @throws when `size` is not a positive integer: zero would never advance the
+ *   loop, and this runs inside the sync transaction.
+ */
 export function chunkRows<T>(rows: T[], size: number): T[][] {
+  if (!Number.isInteger(size) || size < 1) {
+    throw new Error(`chunkRows: size must be a positive integer, got '${size}'`);
+  }
   const chunks: T[][] = [];
   for (let i = 0; i < rows.length; i += size) {
     chunks.push(rows.slice(i, i + size));

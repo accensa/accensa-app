@@ -132,6 +132,20 @@ describe('alertCspViolation', () => {
     expect(requestSignal?.aborted).toBe(true);
   });
 
+  it.each([
+    ['succeeds', () => Promise.resolve(new Response(null))],
+    ['rejects', () => Promise.reject(new TypeError('fetch failed'))],
+  ])('leaves no pending timer when the webhook request %s', async (_outcome, respond) => {
+    vi.useFakeTimers();
+    process.env.SECURITY_ALERT_WEBHOOK_URL = WEBHOOK_URL;
+    const fetchMock = stubFetch(respond as typeof fetch);
+
+    await expect(alertCspViolation(report)).resolves.toBeUndefined();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('swallows webhook delivery failures so callers are unaffected', async () => {
     process.env.SECURITY_ALERT_WEBHOOK_URL = WEBHOOK_URL;
     stubFetch((() => Promise.reject(new TypeError('fetch failed'))) as typeof fetch);
