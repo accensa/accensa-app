@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PostgresClient } from './db';
-import { getSyncHistory, recordSyncEvent } from './sync-history';
+import { getSyncHistory, InvalidSyncHistoryCursorError, recordSyncEvent } from './sync-history';
 
 type SyncEventRow = {
   id: number;
@@ -97,11 +97,9 @@ describe('getSyncHistory', () => {
     expect(typeof pageParams[0]).toBe('number');
   });
 
-  it.each(['ledger:abc', 'ledger:123', 'ledger:123:id:0', 'ledger:123:id:abc', '123', null])(
-    'ignores malformed or absent cursor %s without throwing',
-    async (cursor) => {
+  it('returns the first page when the cursor is absent', async () => {
+    for (const options of [{}, { cursor: undefined }]) {
       const { client, query } = createClient();
-      const options = cursor === null ? {} : { cursor };
 
       await expect(getSyncHistory(client, 1, options)).resolves.toMatchObject({
         nextCursor: null,
@@ -111,8 +109,31 @@ describe('getSyncHistory', () => {
       expect(sql).not.toContain('(ledger, id) <');
       expect(sql).not.toContain('AND ledger <');
       expect(params).toEqual([1, 21]);
-    },
-  );
+    }
+  });
+
+  it.each([
+    'ledger:abc',
+    'ledger:',
+    'not-a-cursor',
+    'ledger:123',
+    'ledger:123:id:0',
+    'ledger:123:id:abc',
+    'ledger:99999999999999999999:id:1',
+    '123',
+    '',
+  ])('rejects malformed cursor %j with InvalidSyncHistoryCursorError', async (cursor) => {
+    const { client, query } = createClient();
+
+    const error = await getSyncHistory(client, 1, { cursor }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(InvalidSyncHistoryCursorError);
+    expect(error).toMatchObject({
+      name: 'InvalidSyncHistoryCursorError',
+      code: 'invalid_cursor',
+      cursor,
+    });
+    expect(query).not.toHaveBeenCalled();
+  });
 
   it.each([
     { options: {}, expectedLimit: 20 },

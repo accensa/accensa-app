@@ -189,6 +189,7 @@ export function price(
   let markupSeen = false;
   let surchargeSeen = false;
   let floor = -1n;
+  let floorEntry: { insertAt: number; entry: PriceBreakdown['applied'][number] } | null = null;
 
   const applied: PriceBreakdown['applied'] = [];
 
@@ -224,7 +225,19 @@ export function price(
         }
         break;
       case 'floor':
-        if (rule.effect.amount !== '0') floor = max(floor, parseDecimal(rule.effect.amount));
+        if (rule.effect.amount !== '0') {
+          const candidate = parseDecimal(rule.effect.amount);
+          if (candidate > floor) {
+            floor = candidate;
+            floorEntry = {
+              insertAt: applied.length,
+              entry: {
+                rule: rule.name,
+                effect: `${rule.effect.kind}:${JSON.stringify(rule.effect)}`,
+              },
+            };
+          }
+        }
         break;
       default: {
         // TypeScript exhaustiveness guard + runtime defence: an unknown effect
@@ -236,7 +249,12 @@ export function price(
   }
 
   let total = add(baseMinor, add(markup, surcharge));
-  if (floor > 0n && total < floor) total = floor;
+  if (floor > 0n && total < floor) {
+    total = floor;
+    if (floorEntry) {
+      applied.splice(floorEntry.insertAt, 0, floorEntry.entry);
+    }
+  }
 
   return {
     base: formatDecimal(baseMinor),

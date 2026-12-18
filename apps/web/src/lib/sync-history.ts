@@ -18,6 +18,9 @@
  *   `<id>` is a positive integer row id from `sync_events`. Both values are
  *   carried so pagination defines a total order (`ORDER BY ledger DESC, id DESC`)
  *   even when multiple sync runs record the same ledger.
+ *
+ * A malformed cursor is rejected with `InvalidSyncHistoryCursorError` rather
+ * than treated as absent, so a caller cannot silently restart at page one.
  */
 
 import type { PostgresClient } from './db';
@@ -40,18 +43,35 @@ export interface SyncHistoryCursor {
   id: number;
 }
 
+export class InvalidSyncHistoryCursorError extends Error {
+  readonly code = 'invalid_cursor' as const;
+  readonly cursor: string;
+
+  constructor(cursor: string) {
+    super(`Invalid sync history cursor: "${cursor}". Expected "ledger:<ledger>:id:<id>".`);
+    this.name = 'InvalidSyncHistoryCursorError';
+    this.cursor = cursor;
+  }
+}
+
 /**
  * Parse and validate a composite sync history cursor (`ledger:<ledger>:id:<id>`).
- * Returns null if the cursor is absent, malformed, or out of safe integer range.
+ *
+ * Returns null only when the cursor is absent. Throws
+ * `InvalidSyncHistoryCursorError` when a provided cursor is malformed or out of
+ * safe integer range.
+ *
+ * @throws {InvalidSyncHistoryCursorError} When a non-null cursor does not match
+ *   `ledger:<ledger>:id:<id>` or carries an out-of-range ledger or row id.
  */
 function parseCursor(cursor: string | null): SyncHistoryCursor | null {
-  if (!cursor) return null;
+  if (cursor === null) return null;
   const match = cursor.match(/^ledger:(\d+):id:(\d+)$/);
-  if (!match) return null;
+  if (!match) throw new InvalidSyncHistoryCursorError(cursor);
   const ledger = Number(match[1]);
   const id = Number(match[2]);
   if (!Number.isSafeInteger(ledger) || !Number.isSafeInteger(id) || id < 1) {
-    return null;
+    throw new InvalidSyncHistoryCursorError(cursor);
   }
   return { ledger, id };
 }
@@ -68,6 +88,9 @@ function createCursor(ledger: number, id: number): string {
  *
  * The sync history is derived from the sync_events table which stores
  * each completed sync run with its metadata.
+ *
+ * @throws {InvalidSyncHistoryCursorError} When `opts.cursor` is provided and
+ *   does not match `ledger:<ledger>:id:<id>`.
  */
 export async function getSyncHistory(
   client: PostgresClient,
