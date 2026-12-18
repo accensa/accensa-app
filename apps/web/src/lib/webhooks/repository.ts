@@ -123,14 +123,16 @@ export async function persistAttempt(input: {
   status: string;
   next: Date | null;
 }): Promise<void> {
-  await input.client.query(
-    `INSERT INTO webhook_attempts (delivery_id, attempt_number, status_code, error, duration_ms)
+  await input.client.query('BEGIN');
+  try {
+    await input.client.query(
+      `INSERT INTO webhook_attempts (delivery_id, attempt_number, status_code, error, duration_ms)
        VALUES ($1, $2, $3, $4, $5)`,
-    [input.id, input.attemptNumber, input.statusCode, input.error, input.durationMs],
-  );
+      [input.id, input.attemptNumber, input.statusCode, input.error, input.durationMs],
+    );
 
-  await input.client.query(
-    `UPDATE webhook_deliveries
+    await input.client.query(
+      `UPDATE webhook_deliveries
        SET status = $2,
            attempts = $3,
            last_status_code = $4,
@@ -139,8 +141,14 @@ export async function persistAttempt(input: {
            delivered_at = CASE WHEN $2 = 'delivered' THEN now() ELSE delivered_at END,
            updated_at = now()
        WHERE id = $1`,
-    [input.id, input.status, input.attemptNumber, input.statusCode, input.error, input.next],
-  );
+      [input.id, input.status, input.attemptNumber, input.statusCode, input.error, input.next],
+    );
+
+    await input.client.query('COMMIT');
+  } catch (err) {
+    await input.client.query('ROLLBACK').catch(() => {});
+    throw err;
+  }
 }
 
 export async function pendingDue(
