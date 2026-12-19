@@ -151,6 +151,9 @@ test.describe('dispute flow', () => {
   });
 
   test('posts a merchant message and clears the input', async ({ page }) => {
+    await page.route('**/api/disputes/**/messages/stream', (route) =>
+      route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': connected\n\n' }),
+    );
     await openDisputes(page);
     const message = `Merchant reply ${Date.now()}`;
 
