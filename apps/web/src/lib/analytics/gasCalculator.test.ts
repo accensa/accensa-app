@@ -153,14 +153,23 @@ describe('formatFeeToVolumeRatio', () => {
 });
 
 describe('traditionalCardFeeForVolume', () => {
-  it('charges 2.9% + 30¢ on the volume', () => {
-    // 1,000 XLM = 10^10 stroops: 2.9% = 29 XLM, + 0.30 = 29.30 XLM.
-    expect(traditionalCardFeeForVolume(10_000_000_000n)).toBe(293_000_000n);
+  it('charges 2.9% + 30¢ per transaction for 1 and 100 transactions', () => {
+    // 1,000 XLM = 10^10 stroops: 2.9% = 29 XLM (290_000_000 stroops).
+    // 1 tx:   29 XLM + (1 * 0.30 XLM)   = 29.30 XLM (293_000_000 stroops).
+    // 100 tx: 29 XLM + (100 * 0.30 XLM) = 59.00 XLM (590_000_000 stroops).
+    expect(traditionalCardFeeForVolume(10_000_000_000n, 1)).toBe(293_000_000n);
+    expect(traditionalCardFeeForVolume(10_000_000_000n, 100)).toBe(590_000_000n);
   });
 
-  it('pins zero and 1000 stroop volumes', () => {
+  it('defaults to 1 transaction and supports zero transactions', () => {
     expect(traditionalCardFeeForVolume(0n)).toBe(3_000_000n);
     expect(traditionalCardFeeForVolume(1000n)).toBe(3_000_029n);
+    expect(traditionalCardFeeForVolume(0n, 0)).toBe(0n);
+  });
+
+  it('rejects negative or non-integer transaction counts', () => {
+    expect(() => traditionalCardFeeForVolume(1000n, -1)).toThrow(RangeError);
+    expect(() => traditionalCardFeeForVolume(1000n, 1.5)).toThrow(RangeError);
   });
 });
 

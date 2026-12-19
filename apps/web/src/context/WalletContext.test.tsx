@@ -22,6 +22,7 @@ function createMockAdapter(overrides?: Partial<WalletAdapter>): WalletAdapter {
     readStatus: vi.fn().mockResolvedValue({ kind: 'disconnected' } as WalletStatus),
     connect: vi.fn().mockResolvedValue({ kind: 'connected', address: ACCOUNT_A } as WalletStatus),
     signTransaction: vi.fn().mockResolvedValue('AAAA-signed-envelope'),
+    signMessage: vi.fn().mockResolvedValue('signed-message'),
     ...overrides,
   };
 }
