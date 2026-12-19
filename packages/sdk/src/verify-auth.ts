@@ -96,6 +96,18 @@ export async function verifyToken(
       return { valid: false, error: 'Token expired', expiresAt: payload.exp };
     }
 
+    // Check not-before when present. The same clock tolerance applies in the
+    // opposite direction: a token is accepted once now + tolerance reaches
+    // nbf. A malformed nbf is rejected rather than compared loosely.
+    if (typeof payload.nbf !== 'undefined') {
+      if (typeof payload.nbf !== 'number' || !Number.isFinite(payload.nbf)) {
+        return { valid: false, error: 'Invalid nbf claim' };
+      }
+      if (payload.nbf > now + tolerance) {
+        return { valid: false, error: 'Token not yet valid' };
+      }
+    }
+
     // Check issuer
     if (options.issuer && payload.iss !== options.issuer) {
       return { valid: false, error: 'Invalid issuer' };
