@@ -75,6 +75,39 @@ describe('verify-auth', () => {
       const result = await verifyAuth(req, { secret, issuer });
       expect(result).toEqual({ valid: false, error: 'Invalid authorization format' });
     });
+
+    it.each(['bearer', 'Bearer', 'BEARER'])(
+      'accepts the %s scheme and reaches the token check',
+      async (scheme) => {
+        const now = Math.floor(Date.now() / 1000);
+        const token = await createToken({ exp: now + 60, iss: issuer }, secret);
+        const req = new Request('https://example.com/api', {
+          headers: { authorization: `${scheme} ${token}` },
+        });
+        const result = await verifyAuth(req, { secret, issuer });
+        expect(result.valid).toBe(true);
+        expect(result.payload).toBeDefined();
+      },
+    );
+
+    it('still refuses a scheme other than bearer in any casing', async () => {
+      for (const scheme of ['basic', 'Basic', 'BASIC', 'token']) {
+        const req = new Request('https://example.com/api', {
+          headers: { authorization: `${scheme} abc.def.ghi` },
+        });
+        const result = await verifyAuth(req, { secret, issuer });
+        expect(result).toEqual({ valid: false, error: 'Invalid authorization format' });
+      }
+    });
+
+    it('does not accept a missing token after the scheme', async () => {
+      const req = new Request('https://example.com/api', {
+        headers: { authorization: 'Bearer   ' },
+      });
+      const result = await verifyAuth(req, { secret, issuer });
+      expect(result.valid).toBe(false);
+      expect(result.payload).toBeUndefined();
+    });
   });
 
   describe('verifyToken', () => {
