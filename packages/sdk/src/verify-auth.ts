@@ -28,7 +28,7 @@ export interface VerifyAuthResult {
   payload?: Record<string, unknown>;
   /** Error message if invalid. */
   error?: string;
-  /** Token expiry timestamp if available. */
+  /** Token expiry timestamp when the token carries a valid `exp` claim. */
   expiresAt?: number;
 }
 
@@ -79,13 +79,21 @@ export async function verifyToken(
     const payloadJson = decodeBase64Url(payloadB64);
     const payload = JSON.parse(payloadJson) as Record<string, unknown>;
 
-    // Check expiry
-    if (payload.exp && typeof payload.exp === 'number') {
-      const now = Math.floor(Date.now() / 1000);
-      const tolerance = options.clockTolerance ?? 30;
-      if (now > payload.exp + tolerance) {
-        return { valid: false, error: 'Token expired', expiresAt: payload.exp };
-      }
+    // Check expiry. The claim is required: a token minted without `exp`, or
+    // with an `exp` that is not a positive number, would otherwise stay valid
+    // for as long as the signing secret lives, because nothing else in this
+    // check bounds its age.
+    if (typeof payload.exp === 'undefined') {
+      return { valid: false, error: 'Missing exp claim' };
+    }
+    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= 0) {
+      return { valid: false, error: 'Invalid exp claim' };
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    const tolerance = options.clockTolerance ?? 30;
+    if (now > payload.exp + tolerance) {
+      return { valid: false, error: 'Token expired', expiresAt: payload.exp };
     }
 
     // Check issuer

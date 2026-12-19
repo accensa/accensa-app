@@ -123,6 +123,33 @@ describe('verify-auth', () => {
       expect(result).toEqual({ valid: false, error: 'Token expired', expiresAt: now - 60 });
     });
 
+    it('rejects a token that carries no exp claim', async () => {
+      const token = await createToken({ iss: issuer }, secret);
+      const result = await verifyToken(token, { secret, issuer });
+      expect(result).toEqual({ valid: false, error: 'Missing exp claim' });
+    });
+
+    it.each([
+      ['a string', '3600'],
+      ['zero', 0],
+      ['a negative number', -1],
+      ['null', null],
+      ['a boolean', true],
+    ])('rejects a token whose exp claim is %s', async (_label, exp) => {
+      const token = await createToken({ exp, iss: issuer }, secret);
+      const result = await verifyToken(token, { secret, issuer });
+      expect(result).toEqual({ valid: false, error: 'Invalid exp claim' });
+    });
+
+    it('accepts a positive numeric exp and reports the expiry', async () => {
+      const now = Math.floor(Date.now() / 1000);
+      const token = await createToken({ exp: now + 60, iss: issuer, merchantId: 'm-1' }, secret);
+      const result = await verifyToken(token, { secret, issuer });
+      expect(result.valid).toBe(true);
+      expect(result.payload).toMatchObject({ merchantId: 'm-1' });
+      expect(result.expiresAt).toBe(now + 60);
+    });
+
     it('rejects an issuer mismatch', async () => {
       const now = Math.floor(Date.now() / 1000);
       const token = await createToken({ exp: now + 60, iss: 'wrong-issuer' }, secret);
