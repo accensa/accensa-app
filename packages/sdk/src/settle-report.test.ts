@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { generateKeyPairSync, verify } from 'node:crypto';
+import { describe, it, expect, vi } from 'vitest';
+import { reportSettlement } from '../index';
 import { HttpError } from '../retry';
 import {
   AccensaAuthError,
@@ -9,9 +11,15 @@ import {
 import {
   SETTLE_ENDPOINT,
   settleEndpointUrl,
+  signSettleReport,
   toSettleHookPayload,
   toSettleReportError,
 } from './settle-report';
+
+const { privateKey: TEST_PRIV, publicKey: TEST_PUB } = generateKeyPairSync('ed25519');
+const TEST_PRIVATE_KEY_HEX = TEST_PRIV.export({ type: 'pkcs8', format: 'der' })
+  .subarray(-32)
+  .toString('hex');
 
 const TX = 'a'.repeat(64);
 const SETTLE_URL = `https://accensa.test${SETTLE_ENDPOINT}`;
@@ -75,6 +83,74 @@ describe('toSettleHookPayload', () => {
 
   it('normalizes the method before signing', () => {
     expect(toSettleHookPayload(settlement({ method: ' put ' })).method).toBe('PUT');
+  });
+});
+
+describe('signSettleReport — send-time reported_at stamping', () => {
+  it('stamps reported_at from the injected clock and signs fresh bytes per call', async () => {
+    const base = toSettleHookPayload(settlement());
+    const times = [new Date('2026-06-01T12:00:00.000Z'), new Date('2026-06-01T12:06:00.000Z')];
+    let i = 0;
+    const clock = () => times[i++];
+
+    const first = await signSettleReport(base, TEST_PRIVATE_KEY_HEX, clock);
+    const second = await signSettleReport(base, TEST_PRIVATE_KEY_HEX, clock);
+
+    expect(first.body.reported_at).toBe('2026-06-01T12:00:00.000Z');
+    expect(second.body.reported_at).toBe('2026-06-01T12:06:00.000Z');
+    expect(first.body.reported_at).not.toBe(second.body.reported_at);
+    expect(first.payload).not.toBe(second.payload);
+    expect(first.signatureHex).not.toBe(second.signatureHex);
+    expect(
+      verify(null, Buffer.from(first.payload), TEST_PUB, Buffer.from(first.signatureHex, 'hex')),
+    ).toBe(true);
+    expect(
+      verify(null, Buffer.from(second.payload), TEST_PUB, Buffer.from(second.signatureHex, 'hex')),
+    ).toBe(true);
+  });
+
+  it('re-stamps reported_at and re-signs the body bytes on a retry', async () => {
+    const times = [new Date('2026-06-01T12:00:00.000Z'), new Date('2026-06-01T12:06:00.000Z')];
+    let i = 0;
+    const clock = () => times[i++];
+
+    const okBody = JSON.stringify({ recorded: true, txHash: TX });
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('unavailable', { status: 503 }))
+      .mockResolvedValueOnce(new Response(okBody, { status: 200 }));
+
+    const ok = await reportSettlement(settlement(), {
+      indexerUrl: 'https://accensa.test',
+      privateKeyHex: TEST_PRIVATE_KEY_HEX,
+      fetchImpl,
+      now: clock,
+      retry: { maxRetries: 1, baseDelayMs: 1 },
+    });
+
+    expect(ok).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+    const firstInit = fetchImpl.mock.calls[0][1]!;
+    const secondInit = fetchImpl.mock.calls[1][1]!;
+    const firstBody = JSON.parse(firstInit.body as string) as { reported_at: string };
+    const secondBody = JSON.parse(secondInit.body as string) as { reported_at: string };
+    const firstSig = (firstInit.headers as Record<string, string>)['X-Signature'];
+    const secondSig = (secondInit.headers as Record<string, string>)['X-Signature'];
+
+    expect(firstBody.reported_at).toBe('2026-06-01T12:00:00.000Z');
+    expect(secondBody.reported_at).toBe('2026-06-01T12:06:00.000Z');
+    expect(firstBody.reported_at).not.toBe(secondBody.reported_at);
+    expect(firstInit.body).not.toBe(secondInit.body);
+    expect(firstSig).not.toBe(secondSig);
+
+    // Both attempts must have valid signatures over their own exact body bytes.
+    expect(
+      verify(null, Buffer.from(firstInit.body as string), TEST_PUB, Buffer.from(firstSig, 'hex')),
+    ).toBe(true);
+    expect(
+      verify(null, Buffer.from(secondInit.body as string), TEST_PUB, Buffer.from(secondSig, 'hex')),
+    ).toBe(true);
   });
 });
 

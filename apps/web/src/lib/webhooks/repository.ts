@@ -56,6 +56,10 @@ export async function resetStaleDelivering(client: Client): Promise<void> {
   }
 }
 
+/**
+ * Selects due pending deliveries whose `payments` row still exists, so orphan
+ * deliveries are excluded alongside `pendingDue`.
+ */
 export async function fetchDueDeliveries(client: Client, now: Date): Promise<DueDeliveryRow[]> {
   try {
     const due = await client.query<DueDeliveryRow>(
@@ -63,6 +67,10 @@ export async function fetchDueDeliveries(client: Client, now: Date): Promise<Due
        FROM webhook_deliveries
        WHERE status = 'pending'
          AND (next_retry_at IS NULL OR next_retry_at <= $1)
+         AND EXISTS (
+           SELECT 1 FROM payments p
+           WHERE p.tx_hash = webhook_deliveries.payment_tx_hash
+         )
        ORDER BY next_retry_at NULLS FIRST, id ASC
        LIMIT 50`,
       [now],
@@ -151,6 +159,10 @@ export async function persistAttempt(input: {
   }
 }
 
+/**
+ * Counts due pending deliveries backed by a live `payments` row (optionally
+ * scoped to one merchant), matching `fetchDueDeliveries`.
+ */
 export async function pendingDue(
   client: Client,
   opts: { now?: Date; merchantId?: number } = {},
@@ -159,7 +171,10 @@ export async function pendingDue(
     const now = (opts.now ?? new Date()).toISOString();
     const merchantScope =
       opts.merchantId === undefined
-        ? ''
+        ? `AND EXISTS (
+             SELECT 1 FROM payments p
+             WHERE p.tx_hash = webhook_deliveries.payment_tx_hash
+           )`
         : `AND EXISTS (
              SELECT 1 FROM payments p
              WHERE p.tx_hash = webhook_deliveries.payment_tx_hash AND p.merchant_id = $2
