@@ -1,19 +1,31 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { PostgresZanzibarStore, DelegatingZanzibarClient, SpiceDBClient, objectOf } from './store';
+import {
+  PostgresZanzibarStore,
+  DelegatingZanzibarClient,
+  SpiceDBClient,
+  objectOf,
+  MAX_GROUP_DEPTH,
+} from './store';
 import { PERMISSIONS, permissionOf } from './schema';
 
 /**
- * A fake pg client whose query behaves like role_tuples under RLS: the store's
- * check() sends WHERE merchant_id = $1 AND "user" = $2, and only rows for that
- * user (within the merchant scope) come back — exactly what acting as
- * test_app_user with FORCE RLS would return.
+ * A fake pg client whose query behaves like role_tuples under RLS: rows are
+ * already scoped to the merchant, a one-parameter query returns every tuple
+ * (for `list` and local group resolution), and a two-parameter query filters
+ * by exact `"user"` (the legacy direct-check shape).
  */
-function fakeClient(rows: { relation: string; user: string }[]) {
+function fakeClient(rows: { object?: string; relation: string; user: string }[]) {
   return {
     query: vi.fn(async (sql: string, params: unknown[]) => {
       expect(sql).toContain('role_tuples');
       if (params.length === 1) {
-        return { rows: rows.map((r) => ({ relation: r.relation, user: r.user })) };
+        return {
+          rows: rows.map((r) => ({
+            ...(r.object !== undefined ? { object: r.object } : {}),
+            relation: r.relation,
+            user: r.user,
+          })),
+        };
       }
       const [, user] = params as [number, string];
       return { rows: rows.filter((r) => r.user === user).map((r) => ({ relation: r.relation })) };
@@ -85,6 +97,82 @@ describe('PostgresZanzibarStore (#180)', () => {
     const client = new DelegatingZanzibarClient(remote as never, local as never);
 
     expect(await client.list('merchant:1')).toEqual(remoteTuples);
+  });
+});
+
+describe('local group membership resolution (#999)', () => {
+  it('resolves a direct user tuple', async () => {
+    const store = new PostgresZanzibarStore(
+      fakeClient([{ object: 'merchant:1', relation: 'viewer', user: 'user:u_abc' }]) as never,
+    );
+    expect(await store.check('merchant:1', PERMISSIONS.VIEW_DASHBOARD, 'user:u_abc')).toBe(true);
+    expect(await store.check('merchant:1', PERMISSIONS.MANAGE_TEAM, 'user:u_abc')).toBe(false);
+  });
+
+  it('resolves a user through a group tuple', async () => {
+    const store = new PostgresZanzibarStore(
+      fakeClient([
+        { object: 'merchant:1', relation: 'viewer', user: 'group:staff#member' },
+        { object: 'group:staff', relation: 'member', user: 'user:u_abc' },
+      ]) as never,
+    );
+    expect(await store.check('merchant:1', PERMISSIONS.VIEW_PAYMENTS, 'user:u_abc')).toBe(true);
+    expect(await store.check('merchant:1', PERMISSIONS.EDIT_MERCHANT, 'user:u_abc')).toBe(false);
+    expect(await store.check('merchant:1', PERMISSIONS.VIEW_PAYMENTS, 'user:u_other')).toBe(false);
+  });
+
+  it('resolves a two-level nested group', async () => {
+    const store = new PostgresZanzibarStore(
+      fakeClient([
+        { object: 'merchant:1', relation: 'editor', user: 'group:org#member' },
+        { object: 'group:org', relation: 'member', user: 'group:staff#member' },
+        { object: 'group:staff', relation: 'member', user: 'user:u_abc' },
+      ]) as never,
+    );
+    expect(await store.check('merchant:1', PERMISSIONS.EDIT_MERCHANT, 'user:u_abc')).toBe(true);
+    expect(await store.check('merchant:1', PERMISSIONS.MANAGE_TEAM, 'user:u_abc')).toBe(false);
+  });
+
+  it('terminates on a cyclic group graph', async () => {
+    const store = new PostgresZanzibarStore(
+      fakeClient([
+        { object: 'merchant:1', relation: 'viewer', user: 'group:b#member' },
+        { object: 'group:a', relation: 'member', user: 'user:u_abc' },
+        { object: 'group:a', relation: 'member', user: 'group:b#member' },
+        { object: 'group:b', relation: 'member', user: 'group:a#member' },
+      ]) as never,
+    );
+    expect(await store.check('merchant:1', PERMISSIONS.VIEW_DASHBOARD, 'user:u_abc')).toBe(true);
+    expect(await store.check('merchant:1', PERMISSIONS.VIEW_DASHBOARD, 'user:u_other')).toBe(false);
+  });
+
+  it(`bounds the walk at MAX_GROUP_DEPTH (${MAX_GROUP_DEPTH}) group hops`, async () => {
+    const membership: { object: string; relation: string; user: string }[] = [];
+    let member = 'user:u_abc';
+    for (let hop = 0; hop <= MAX_GROUP_DEPTH; hop += 1) {
+      membership.push({ object: `group:g${hop}`, relation: 'member', user: member });
+      member = `group:g${hop}#member`;
+    }
+
+    const within = new PostgresZanzibarStore(
+      fakeClient([
+        {
+          object: 'merchant:1',
+          relation: 'viewer',
+          user: `group:g${MAX_GROUP_DEPTH - 1}#member`,
+        },
+        ...membership,
+      ]) as never,
+    );
+    expect(await within.check('merchant:1', PERMISSIONS.VIEW_DASHBOARD, 'user:u_abc')).toBe(true);
+
+    const beyond = new PostgresZanzibarStore(
+      fakeClient([
+        { object: 'merchant:1', relation: 'viewer', user: `group:g${MAX_GROUP_DEPTH}#member` },
+        ...membership,
+      ]) as never,
+    );
+    expect(await beyond.check('merchant:1', PERMISSIONS.VIEW_DASHBOARD, 'user:u_abc')).toBe(false);
   });
 });
 
