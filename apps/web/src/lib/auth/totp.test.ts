@@ -103,14 +103,16 @@ describe('TOTP helpers', () => {
     const query = vi.fn(async (sql: string, params?: unknown[]) => {
       if (sql.includes('SELECT secret_encrypted')) {
         return {
-          rows: [{ secret_encrypted: 'enc', backup_code_hashes: storedHashes, enabled: true }],
+          rows: [{ secret_encrypted: 'enc', backup_code_hashes: [...storedHashes], enabled: true }],
         };
       }
       if (sql.includes('UPDATE merchant_totp')) {
-        const nextHashes = params?.[1] as string[];
-        const consumed = (params?.[2] as string[])[0]!;
+        expect(sql).toContain('array_remove(backup_code_hashes, $2::text)');
+        expect(sql).toContain('backup_code_hashes @> ARRAY[$2::text]');
+        expect(params).toHaveLength(2);
+        const consumed = params?.[1] as string;
         if (!storedHashes.includes(consumed)) return { rowCount: 0, rows: [] };
-        storedHashes = nextHashes;
+        storedHashes = storedHashes.filter((h) => h !== consumed);
         return { rowCount: 1, rows: [] };
       }
       return { rowCount: 0, rows: [] };
@@ -126,6 +128,90 @@ describe('TOTP helpers', () => {
     expect(await redeemBackupCode(client, 1, newCode!.toLowerCase())).toBe(true);
     expect(storedHashes).toEqual([]);
     expect(await redeemBackupCode(client, 1, newCode!)).toBe(false);
+  });
+
+  it('allows only one success for concurrent redemptions of the same code', async () => {
+    const [codeA, codeB] = generateBackupCodes(2);
+    const [hashA, hashB] = hashBackupCodes([codeA!, codeB!]);
+
+    let storedHashes = [hashA!, hashB!];
+    let selectsCompleted = 0;
+    let releaseSelects!: () => void;
+    const bothSelected = new Promise<void>((resolve) => {
+      releaseSelects = resolve;
+    });
+
+    const query = vi.fn(async (sql: string, params?: unknown[]) => {
+      if (sql.includes('SELECT secret_encrypted')) {
+        const snapshot = [...storedHashes];
+        selectsCompleted += 1;
+        if (selectsCompleted === 2) releaseSelects();
+        await bothSelected;
+        return {
+          rows: [{ secret_encrypted: 'enc', backup_code_hashes: snapshot, enabled: true }],
+        };
+      }
+      if (sql.includes('UPDATE merchant_totp')) {
+        // Models PostgreSQL READ COMMITTED row-lock serialization of atomic array_remove.
+        const consumed = params?.[1] as string;
+        if (!storedHashes.includes(consumed)) return { rowCount: 0, rows: [] };
+        storedHashes = storedHashes.filter((h) => h !== consumed);
+        return { rowCount: 1, rows: [] };
+      }
+      return { rowCount: 0, rows: [] };
+    });
+    const client = { query } as unknown as Client;
+
+    const results = await Promise.all([
+      redeemBackupCode(client, 1, codeA!),
+      redeemBackupCode(client, 1, codeA!),
+    ]);
+
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(results.filter((ok) => !ok)).toHaveLength(1);
+    expect(storedHashes).toEqual([hashB]);
+  });
+
+  it('preserves both removals for concurrent redemptions of different codes', async () => {
+    const [codeA, codeB, codeC] = generateBackupCodes(3);
+    const [hashA, hashB, hashC] = hashBackupCodes([codeA!, codeB!, codeC!]);
+
+    let storedHashes = [hashA!, hashB!, hashC!];
+    let selectsCompleted = 0;
+    let releaseSelects!: () => void;
+    const bothSelected = new Promise<void>((resolve) => {
+      releaseSelects = resolve;
+    });
+
+    const query = vi.fn(async (sql: string, params?: unknown[]) => {
+      if (sql.includes('SELECT secret_encrypted')) {
+        const snapshot = [...storedHashes];
+        selectsCompleted += 1;
+        if (selectsCompleted === 2) releaseSelects();
+        await bothSelected;
+        return {
+          rows: [{ secret_encrypted: 'enc', backup_code_hashes: snapshot, enabled: true }],
+        };
+      }
+      if (sql.includes('UPDATE merchant_totp')) {
+        // Models PostgreSQL READ COMMITTED re-evaluation of array_remove against committed row.
+        const consumed = params?.[1] as string;
+        if (!storedHashes.includes(consumed)) return { rowCount: 0, rows: [] };
+        storedHashes = storedHashes.filter((h) => h !== consumed);
+        return { rowCount: 1, rows: [] };
+      }
+      return { rowCount: 0, rows: [] };
+    });
+    const client = { query } as unknown as Client;
+
+    const [okA, okB] = await Promise.all([
+      redeemBackupCode(client, 1, codeA!),
+      redeemBackupCode(client, 1, codeB!),
+    ]);
+
+    expect(okA).toBe(true);
+    expect(okB).toBe(true);
+    expect(storedHashes).toEqual([hashC]);
   });
 
   it('generateTotpSecret produces a verifiable secret at a pinned clock', () => {

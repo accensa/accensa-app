@@ -21,6 +21,8 @@ export interface ChatSession {
   salt: string;
   createdAt: string;
   messages: ChatMessage[];
+  /** How the chat key is derived; old sessions default to 'address'. */
+  keyDerivation?: 'address' | 'secret';
 }
 
 export interface StorageLike {
@@ -31,12 +33,16 @@ export interface StorageLike {
 
 export const SESSION_STORAGE_KEY = 'accensa.support-chat.session';
 
-export function createSession(merchantAddress: string): ChatSession {
+export function createSession(
+  merchantAddress: string,
+  keyDerivation: 'address' | 'secret' = 'address',
+): ChatSession {
   return {
     merchantAddress,
     salt: toBase64(randomBytes(16)),
     createdAt: new Date().toISOString(),
     messages: [],
+    keyDerivation,
   };
 }
 

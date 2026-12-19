@@ -35,9 +35,11 @@ export { WEBHOOK_SIGNATURE_HEADER, signWebhookSignature, verifyWebhookSignature 
 
 /** Multi-currency price formatting utilities. */
 export {
-  formatPrice,
+  formatStroops,
   formatPriceCompact,
   assetSymbol,
+  parseAssetCode,
+  UNKNOWN_ASSET_CODE,
   toStroops,
   fromStroops,
   TOKENS,

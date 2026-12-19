@@ -75,9 +75,9 @@ export function evaluatePaymentRisk(
         ? Math.ceil((rules.velocityLimit * windowMinutes) / rules.velocityWindowMinutes)
         : rules.velocityLimit;
 
-    if (failedAttempts > effectiveLimit) {
+    if (failedAttempts >= effectiveLimit) {
       score += 20;
-      reasons.push(`More than ${effectiveLimit} failed attempts in ${windowMinutes} minutes`);
+      reasons.push(`At least ${effectiveLimit} failed attempts in ${windowMinutes} minutes`);
     }
   }
 

@@ -44,3 +44,18 @@ scanner bypasses privately rather than in a public issue.
 
 For details on the SDK signing key threat model, rotation, and storage guidance, please refer to
 the [SDK Security & Key Management documentation](packages/sdk/README.md#security--key-management).
+
+## Support Chat Encryption Threat Model
+
+Merchant support chat encryption primitives in `apps/web/src/lib/chat/crypto.ts` derive an
+AES-256-GCM key with PBKDF2-HMAC-SHA256 from merchant-held secret material (such as a deterministic
+Ed25519 signature over `buildKeyDerivationChallenge(merchantAddress, salt)` produced by the
+merchant's wallet signing key) and a per-session salt stored with the session transcript. Public
+Stellar addresses (`G...`, `C...`, `M...`) are on-chain values and are rejected by `deriveKey`.
+
+- **Defends against:** passive disclosure of browser storage (ciphertext, IVs, salt, and public
+  wallet address) without access to the merchant's wallet signing key or secret material, and
+  ciphertext/IV tampering (via AES-GCM authentication tags).
+- **Does not defend against:** active XSS or a compromised browser runtime while a chat session is
+  unlocked, or a compromised merchant wallet signing key. Callers integrating `deriveKey` must pass
+  wallet-signed or otherwise secret material rather than a public address.

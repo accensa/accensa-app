@@ -14,5 +14,6 @@ export {
   readStatus,
   connect,
   signTransaction,
+  signMessage,
   FREIGHTER_INSTALL_URL,
 } from './wallet';

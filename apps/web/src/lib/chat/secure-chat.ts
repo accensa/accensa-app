@@ -1,5 +1,6 @@
 import { compareSessionAccount } from '../auth/sessionGuard';
 import {
+  buildKeyDerivationChallenge,
   decryptPayload,
   deriveKey,
   encryptPayload,
@@ -7,6 +8,7 @@ import {
   PBKDF2_ITERATIONS,
   randomBytes,
   toBase64,
+  type KeySecretMaterial,
 } from './crypto';
 import {
   clearSession,
@@ -23,6 +25,9 @@ export type UnlockResult =
   | { kind: 'unlocked'; fresh: boolean }
   | { kind: 'locked'; reason: 'different-wallet' }
   | { kind: 'error'; message: string };
+
+/** Signer callback that returns secret key material for the chat challenge. */
+export type ChatKeySecretProvider = (challenge: string) => Promise<KeySecretMaterial>;
 
 /**
  * E2EE chat client for the merchant support conversation.
@@ -46,23 +51,35 @@ export class SecureChatClient {
   ) {}
 
   /** Unlocks (or creates) the chat session for a merchant wallet. */
-  async unlock(walletAddress: string): Promise<UnlockResult> {
+  async unlock(
+    walletAddress: string,
+    secretProvider?: ChatKeySecretProvider,
+  ): Promise<UnlockResult> {
     try {
-      const existing = loadSession(this.storage);
+      let existing = loadSession(this.storage);
       // Stellar StrKeys are uppercase base32, so ignoring case cannot merge two
       // different accounts.
       if (existing && !compareSessionAccount(existing.merchantAddress, walletAddress)) {
         return { kind: 'locked', reason: 'different-wallet' };
       }
 
+      // Old transcripts keyed directly from the public address cannot be read
+      // with signature-derived key material. Reset them to a fresh session
+      // when the caller supplies a wallet signer.
+      if (existing && secretProvider && existing.keyDerivation !== 'secret') {
+        clearSession(this.storage);
+        existing = null;
+      }
+
       const fresh = !existing;
-      const session = existing ?? createSession(walletAddress);
+      const session =
+        existing ?? createSession(walletAddress, secretProvider ? 'secret' : 'address');
+      const salt = fromBase64(session.salt);
+      const secretMaterial = secretProvider
+        ? await secretProvider(buildKeyDerivationChallenge(session.merchantAddress, salt))
+        : session.merchantAddress;
       // The stored spelling, not the wallet's: the key is case-sensitive.
-      this.key = await deriveKey(
-        session.merchantAddress,
-        fromBase64(session.salt),
-        this.iterations,
-      );
+      this.key = await deriveKey(secretMaterial, salt, this.iterations);
       this.session = session;
       if (fresh) saveSession(this.storage, session);
       return { kind: 'unlocked', fresh };
