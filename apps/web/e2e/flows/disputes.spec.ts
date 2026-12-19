@@ -62,7 +62,7 @@ async function stubDisputeChat(page: Page) {
       body: JSON.stringify({ salt: 'c2FsdC1zYWx0', messages: [] }),
     });
   });
-  await page.route('**/api/disputes/**/messages/stream', (route) =>
+  await page.route('**/api/disputes/DSP-MSG-905/messages/stream', (route) =>
     route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' }),
   );
 }
@@ -151,7 +151,7 @@ test.describe('dispute flow', () => {
   });
 
   test('posts a merchant message and clears the input', async ({ page }) => {
-    await page.route('**/api/disputes/**/messages/stream', (route) =>
+    await page.route('**/api/disputes/DSP-MSG-905/messages/stream', (route) =>
       route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': connected\n\n' }),
     );
     await openDisputes(page);
