@@ -88,7 +88,9 @@ export function useDisputeChat(disputeId: string, role: 'buyer' | 'merchant') {
           }
         });
         source.addEventListener('error', () => {
-          if (!cancelled) setConnected(false);
+          // EventSource transparently reconnects while CONNECTING; only a
+          // permanently closed stream means the live connection is gone.
+          if (!cancelled && source?.readyState === EventSource.CLOSED) setConnected(false);
         });
       } catch (err: unknown) {
         if (!cancelled)

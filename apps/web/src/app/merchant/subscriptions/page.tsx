@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   cancelAtPeriodEnd,
   createSubscriptionPlan,
@@ -30,8 +30,6 @@ const EMPTY_FORM: PlanFormState = {
   graceDays: '3',
 };
 
-const MERCHANT_ID = 'current-merchant'; // TODO: read from the auth/session context.
-
 /**
  * Merchant subscription plan management (#427): define tiers and billing
  * intervals, and preview how a subscriber's card renders and cancels.
@@ -41,18 +39,45 @@ const MERCHANT_ID = 'current-merchant'; // TODO: read from the auth/session cont
  * `/api/merchant/subscriptions` is a follow-up once that route exists.
  */
 export default function MerchantSubscriptionsPage() {
+  const [merchantId, setMerchantId] = useState<string | null>(null);
+  const [sessionLoading, setSessionLoading] = useState(true);
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [form, setForm] = useState<PlanFormState>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
 
+  useEffect(() => {
+    let active = true;
+    fetch('/api/session', { cache: 'no-store' })
+      .then(async (response) => (response.ok ? response.json() : null))
+      .then((data: { merchantId?: unknown } | null) => {
+        if (!active) return;
+        setMerchantId(
+          typeof data?.merchantId === 'string' && data.merchantId ? data.merchantId : null,
+        );
+      })
+      .catch(() => {
+        if (active) setMerchantId(null);
+      })
+      .finally(() => {
+        if (active) setSessionLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handleCreatePlan = (event: React.FormEvent) => {
     event.preventDefault();
     setFormError(null);
+    if (!merchantId) {
+      setFormError('Sign in to manage subscription plans');
+      return;
+    }
     try {
       const plan = createSubscriptionPlan(
         {
-          merchantId: MERCHANT_ID,
+          merchantId,
           name: form.name,
           amount: form.amount,
           asset: form.asset,
@@ -85,6 +110,28 @@ export default function MerchantSubscriptionsPage() {
       ),
     );
   };
+
+  if (sessionLoading) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-8 p-6">
+        <h1 className="text-xl font-semibold text-gray-900">Subscription plans</h1>
+        <p className="text-sm text-gray-500" role="status">
+          Loading session…
+        </p>
+      </div>
+    );
+  }
+
+  if (!merchantId) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-8 p-6">
+        <h1 className="text-xl font-semibold text-gray-900">Subscription plans</h1>
+        <p className="text-sm text-gray-500" role="alert">
+          You are not signed in. Sign in to manage subscription plans.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-8 p-6">

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { GetServerSideProps, InferGetServerSidePropsType } from 'next';
+import DisputeChat from '../../../../components/disputes/DisputeChat';
 
 interface DisputeEvent {
   label: string;
@@ -96,6 +97,15 @@ export default function DisputeDetailPage({
             <dd>{dispute.reason}</dd>
           </div>
         </dl>
+      </section>
+
+      <section aria-labelledby="negotiation-heading">
+        <h2 id="negotiation-heading" className="text-lg font-semibold">
+          Negotiation
+        </h2>
+        <div className="mt-3">
+          <DisputeChat disputeId={dispute.id} role="merchant" />
+        </div>
       </section>
 
       <section aria-labelledby="timeline-heading">
