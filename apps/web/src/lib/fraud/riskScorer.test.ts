@@ -20,6 +20,16 @@ describe('evaluatePaymentRisk', () => {
     expect(result.reasons).toContain('Tor exit node');
   });
 
+  it.each([
+    [4, 0, false],
+    [5, 20, true],
+    [6, 20, true],
+  ])('scores %i failed attempts at %i when the limit is 5', (attempts, score, flagged) => {
+    const result = evaluatePaymentRisk({ failedAttemptsInWindow: attempts });
+    expect(result.score).toBe(score);
+    expect(result.reasons.includes('At least 5 failed attempts in 15 minutes')).toBe(flagged);
+  });
+
   it('leaves a residential matching-country payment low risk', () => {
     expect(
       evaluatePaymentRisk({
@@ -36,56 +46,56 @@ describe('evaluatePaymentRisk', () => {
       windowMinutes: 5,
       failedAttemptsInWindow: 6,
       expectedScore: 20,
-      expectedReasons: ['More than 5 failed attempts in 5 minutes'],
+      expectedReasons: ['At least 5 failed attempts in 5 minutes'],
     },
     {
       label: 'narrower window at limit',
       windowMinutes: 5,
       failedAttemptsInWindow: 5,
-      expectedScore: 0,
-      expectedReasons: [],
+      expectedScore: 20,
+      expectedReasons: ['At least 5 failed attempts in 5 minutes'],
     },
     {
       label: 'equal window above limit',
       windowMinutes: 15,
       failedAttemptsInWindow: 6,
       expectedScore: 20,
-      expectedReasons: ['More than 5 failed attempts in 15 minutes'],
+      expectedReasons: ['At least 5 failed attempts in 15 minutes'],
     },
     {
       label: 'equal window at limit',
       windowMinutes: 15,
       failedAttemptsInWindow: 5,
-      expectedScore: 0,
-      expectedReasons: [],
+      expectedScore: 20,
+      expectedReasons: ['At least 5 failed attempts in 15 minutes'],
     },
     {
       label: 'wider window above scaled limit',
       windowMinutes: 30,
       failedAttemptsInWindow: 11,
       expectedScore: 20,
-      expectedReasons: ['More than 10 failed attempts in 30 minutes'],
+      expectedReasons: ['At least 10 failed attempts in 30 minutes'],
     },
     {
       label: 'wider window at scaled limit',
       windowMinutes: 30,
       failedAttemptsInWindow: 10,
-      expectedScore: 0,
-      expectedReasons: [],
+      expectedScore: 20,
+      expectedReasons: ['At least 10 failed attempts in 30 minutes'],
     },
     {
       label: 'non-multiple wider window rounds scaled limit up',
       windowMinutes: 20,
       failedAttemptsInWindow: 8,
       expectedScore: 20,
-      expectedReasons: ['More than 7 failed attempts in 20 minutes'],
+      expectedReasons: ['At least 7 failed attempts in 20 minutes'],
     },
     {
       label: 'non-multiple wider window at ceiling limit',
       windowMinutes: 20,
       failedAttemptsInWindow: 7,
-      expectedScore: 0,
-      expectedReasons: [],
+      expectedScore: 20,
+      expectedReasons: ['At least 7 failed attempts in 20 minutes'],
     },
     {
       label: 'non-positive window is ignored',

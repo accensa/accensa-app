@@ -8,7 +8,7 @@ import { CheckoutProvider } from '../../context/CheckoutContext';
 
 describe('TaxLineItem Component', () => {
   it('renders EU VAT line item with percentage and calculated amount', () => {
-    render(<TaxLineItem subtotal={100} country="DE" rule={{ type: 'EU_VAT' }} />);
+    render(<TaxLineItem subtotal="100.00" country="DE" rule={{ type: 'EU_VAT' }} />);
 
     expect(screen.getByTestId('checkout-tax-line')).toBeInTheDocument();
     expect(screen.getByTestId('checkout-tax-label')).toHaveTextContent(
@@ -19,7 +19,7 @@ describe('TaxLineItem Component', () => {
 
   it('renders US State Sales Tax line item with postal code lookup', () => {
     render(
-      <TaxLineItem subtotal={200} country="US" postalCode="90210" rule={{ type: 'US_STATE' }} />,
+      <TaxLineItem subtotal="200.00" country="US" postalCode="90210" rule={{ type: 'US_STATE' }} />,
     );
 
     expect(screen.getByTestId('checkout-tax-label')).toHaveTextContent(
@@ -32,7 +32,7 @@ describe('TaxLineItem Component', () => {
     const handleTaxCalculated = vi.fn();
     render(
       <TaxLineItem
-        subtotal={50}
+        subtotal="50.00"
         country="FR"
         rule={{ type: 'EU_VAT' }}
         onTaxCalculated={handleTaxCalculated}
@@ -42,7 +42,7 @@ describe('TaxLineItem Component', () => {
     expect(handleTaxCalculated).toHaveBeenCalledWith(
       expect.objectContaining({
         jurisdiction: 'EU-FR',
-        amount: 10.0,
+        amount: '10.00',
         rate: 0.2,
       }),
     );

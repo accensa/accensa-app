@@ -25,6 +25,7 @@ import {
   getAddress as freighterGetAddress,
   getNetwork as freighterGetNetwork,
   requestAccess as freighterRequestAccess,
+  signMessage as freighterSignMessage,
   signTransaction as freighterSignTransaction,
 } from '@stellar/freighter-api';
 
@@ -65,6 +66,11 @@ export interface WalletAdapter {
   signTransaction(
     xdr: string,
     opts: { networkPassphrase: string; address?: string },
+  ): Promise<string>;
+  /** Asks the wallet to sign an arbitrary message. Throws on refusal. */
+  signMessage(
+    message: string,
+    opts?: { networkPassphrase?: string; address?: string },
   ): Promise<string>;
 }
 
@@ -143,6 +149,21 @@ export const freighterAdapter: WalletAdapter = {
     if (!result.signedTxXdr) throw new Error('The wallet did not return a signed transaction');
     return result.signedTxXdr;
   },
+
+  async signMessage(
+    text: string,
+    opts?: { networkPassphrase?: string; address?: string },
+  ): Promise<string> {
+    const result = await freighterSignMessage(text, opts);
+    if (result.error) throw new Error(message(result.error));
+    if (!result.signedMessage) throw new Error('The wallet did not return a signed message');
+    if (typeof result.signedMessage === 'string') return result.signedMessage;
+    let binary = '';
+    for (let i = 0; i < result.signedMessage.length; i++) {
+      binary += String.fromCharCode(result.signedMessage[i]);
+    }
+    return btoa(binary);
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -166,6 +187,10 @@ export const freighterAdapter: WalletAdapter = {
 /** Shape of the albedo intent module (subset we use). */
 interface AlbedoIntent {
   publicKey(params: { token?: string }): Promise<{ pubkey: string }>;
+  signMessage(params: {
+    message: string;
+    pubkey?: string;
+  }): Promise<{ message_signature?: string }>;
   tx(params: {
     xdr: string;
     network?: string;
@@ -245,6 +270,24 @@ export const albedoAdapter: WalletAdapter = {
         throw new Error('Albedo did not return a signed transaction');
       }
       return result.signed_envelope_xdr;
+    } catch (error: unknown) {
+      throw new Error(message(error));
+    }
+  },
+
+  async signMessage(
+    text: string,
+    opts?: { networkPassphrase?: string; address?: string },
+  ): Promise<string> {
+    const albedo = await getAlbedo();
+    if (!albedo) throw new Error('Albedo wallet is not available');
+
+    try {
+      const result = await albedo.signMessage({ message: text, pubkey: opts?.address });
+      if (!result.message_signature) {
+        throw new Error('Albedo did not return a signed message');
+      }
+      return result.message_signature;
     } catch (error: unknown) {
       throw new Error(message(error));
     }
@@ -360,6 +403,19 @@ function kitAdapter(providerName: 'xBull' | 'Hana', installUrl: string): WalletA
         throw new Error(`${providerName} did not return a signed transaction`);
       return result.signedTxXdr;
     },
+
+    async signMessage(
+      text: string,
+      opts?: { networkPassphrase?: string; address?: string },
+    ): Promise<string> {
+      const { kit, modules } = await getWalletKit();
+      const walletModule = findModule(modules);
+      if (!walletModule) throw new Error(`${providerName} wallet is unavailable`);
+      kit.setWallet(walletModule.productId);
+      const result = await kit.signMessage(text, opts);
+      if (!result.signedMessage) throw new Error(`${providerName} did not return a signed message`);
+      return result.signedMessage;
+    },
   };
 }
 
@@ -432,6 +488,14 @@ export async function signTransaction(
   opts: { networkPassphrase: string; address?: string },
 ): Promise<string> {
   return getDefaultAdapter().signTransaction(xdr, opts);
+}
+
+/** Asks the default wallet adapter to sign an arbitrary message. */
+export async function signMessage(
+  message: string,
+  opts?: { networkPassphrase?: string; address?: string },
+): Promise<string> {
+  return getDefaultAdapter().signMessage(message, opts);
 }
 
 /** Where a merchant installs the default wallet, for the unavailable state. */

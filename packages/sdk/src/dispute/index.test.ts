@@ -1,5 +1,16 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
+  Account,
+  Address,
+  BASE_FEE,
+  Networks,
+  StrKey,
+  TransactionBuilder,
+  scValToNative,
+} from '@stellar/stellar-sdk';
+import {
+  buildDisputeOperation,
+  disputeAmountToStroops,
   validateDisputeRequest,
   estimateDisputeFee,
   mapDisputeReason,
@@ -161,5 +172,47 @@ describe('mapDisputeReason', () => {
 
   it('thrown error message contains the bad reason', () => {
     expect(() => mapDisputeReason('bad_reason')).toThrow('bad_reason');
+  });
+});
+
+describe('buildDisputeOperation', () => {
+  const CONTRACT_ID = StrKey.encodeContract(Buffer.alloc(32, 1));
+  const SOURCE = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 2));
+
+  it('converts decimal amounts to stroops without floating point', () => {
+    expect(disputeAmountToStroops('100.0000000')).toBe(1_000_000_000n);
+    expect(disputeAmountToStroops('0.0000001')).toBe(1n);
+    expect(disputeAmountToStroops('12.5')).toBe(125_000_000n);
+  });
+
+  it('builds a contract invocation operation with typed arguments in order', () => {
+    const tx = new TransactionBuilder(new Account(SOURCE, '0'), {
+      fee: BASE_FEE,
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(buildDisputeOperation(VALID_REQUEST, CONTRACT_ID))
+      .setTimeout(30)
+      .build();
+
+    expect(tx.operations[0].type).toBe('invokeHostFunction');
+
+    const operation = tx.toEnvelope().v1().tx().operations()[0];
+    const invoke = operation.body().invokeHostFunctionOp().hostFunction().invokeContract();
+    expect(invoke.functionName().toString()).toBe('dispute');
+    expect(Address.fromScAddress(invoke.contractAddress()).toString()).toBe(CONTRACT_ID);
+
+    const args = invoke.args().map((arg) => scValToNative(arg));
+    expect(args).toEqual([
+      Buffer.from(VALID_TX_HASH, 'hex'),
+      1_000_000_000n,
+      DisputeReason.NON_DELIVERY,
+      VALID_REQUEST.description,
+    ]);
+  });
+
+  it('rejects a transaction hash that is not 32 bytes', () => {
+    expect(() => buildDisputeOperation({ ...VALID_REQUEST, txHash: 'abcd' }, CONTRACT_ID)).toThrow(
+      'Invalid transaction hash format',
+    );
   });
 });

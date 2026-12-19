@@ -1,4 +1,12 @@
-import { TransactionBuilder, Horizon, BASE_FEE, Networks } from '@stellar/stellar-sdk';
+import {
+  TransactionBuilder,
+  Horizon,
+  BASE_FEE,
+  Networks,
+  Contract,
+  nativeToScVal,
+  xdr,
+} from '@stellar/stellar-sdk';
 import { AccensaContractError } from '../errors';
 
 /**
@@ -70,6 +78,42 @@ export interface DisputeResult {
  * );
  * ```
  */
+/**
+ * Convert a 7-decimal Stellar amount string to stroops without floating point.
+ */
+export function disputeAmountToStroops(amount: string): bigint {
+  if (!/^\d+(?:\.\d{1,7})?$/.test(amount)) {
+    throw new AccensaContractError('Invalid refund amount format');
+  }
+  const [whole, fraction = ''] = amount.split('.');
+  const stroops = BigInt(whole) * 10_000_000n + BigInt((fraction + '0000000').slice(0, 7));
+  if (stroops <= 0n) {
+    throw new AccensaContractError('Refund amount must be greater than zero');
+  }
+  return stroops;
+}
+
+/**
+ * Build the escrow contract's `dispute` invocation with typed ScVal arguments.
+ *
+ * Argument order: txHash (BytesN<32>), refundAmount (i128 stroops),
+ * reason (u32), description (String).
+ */
+export function buildDisputeOperation(request: DisputeRequest, contractId: string): xdr.Operation {
+  if (!/^[0-9a-fA-F]{64}$/.test(request.txHash)) {
+    throw new AccensaContractError('Invalid transaction hash format');
+  }
+  const txHash = Buffer.from(request.txHash, 'hex');
+
+  return new Contract(contractId).call(
+    'dispute',
+    nativeToScVal(txHash, { type: 'bytes' }),
+    nativeToScVal(disputeAmountToStroops(request.refundAmount), { type: 'i128' }),
+    nativeToScVal(request.reason, { type: 'u32' }),
+    nativeToScVal(request.description, { type: 'string' }),
+  );
+}
+
 export async function submitDispute(
   request: DisputeRequest,
   signerPublicKey: string,
@@ -88,23 +132,7 @@ export async function submitDispute(
       fee: BASE_FEE,
       networkPassphrase,
     })
-      .addOperation(
-        // TODO: Replace with actual escrow contract invoke operation
-        // This is a placeholder - the actual operation will depend on the
-        // escrow contract's ABI and Soroban contract invocation
-        {
-          type: 'invoke_contract',
-          contract: _opts.contractId,
-          function: 'dispute',
-          args: [
-            request.txHash,
-            request.refundAmount,
-            request.reason.toString(),
-            request.description,
-          ],
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- placeholder until the escrow contract ABI is available
-        } as any,
-      )
+      .addOperation(buildDisputeOperation(request, _opts.contractId))
       .setTimeout(30)
       .build();
 

@@ -1,8 +1,68 @@
 import { useMemo } from 'react';
+import { fromStroops, toStroops } from '../money';
+
+const STROOPS_PER_CENT = 100_000n;
+
+/** Converts a decimal rate to an exact fraction from its decimal representation. */
+function rateToFraction(rate: number): { numerator: bigint; denominator: bigint } {
+  if (!Number.isFinite(rate) || rate <= 0) return { numerator: 0n, denominator: 1n };
+  const text = rate.toString().toLowerCase();
+  const match = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(text);
+  if (!match) return { numerator: 0n, denominator: 1n };
+  const whole = match[1];
+  const fraction = match[2] ?? '';
+  const exponent = match[3] ? Number(match[3]) : 0;
+  let numerator = BigInt(whole + fraction);
+  let denominator = 10n ** BigInt(fraction.length);
+  if (exponent >= 0) numerator *= 10n ** BigInt(exponent);
+  else denominator *= 10n ** BigInt(-exponent);
+  return { numerator, denominator };
+}
+
+/**
+ * Integer division with round half-up (away from zero) for non-negative
+ * numerators and positive denominators: remainders >= half the denominator
+ * round up to the next minor unit (cent).
+ */
+function divideRoundHalfUp(numerator: bigint, denominator: bigint): bigint {
+  const quotient = numerator / denominator;
+  const remainder = numerator % denominator;
+  return remainder * 2n >= denominator ? quotient + 1n : quotient;
+}
+
+function formatStroopsDecimal(stroops: bigint): string {
+  const fixed = fromStroops(stroops);
+  const [whole, frac = ''] = fixed.split('.');
+  const trimmed = frac.replace(/0+$/, '');
+  const decimals = trimmed.length > 2 ? trimmed : trimmed.padEnd(2, '0');
+  return `${whole}.${decimals}`;
+}
+
+function formatBpsAsPercent(bps: number): string {
+  const whole = Math.trunc(bps / 100);
+  const frac = String(Math.abs(bps % 100)).padStart(2, '0');
+  return `${whole}.${frac}%`;
+}
 
 export type ProductTaxClassification = 'standard' | 'digital_service' | 'physical_goods' | 'exempt';
 
 export type TaxRuleType = 'EU_VAT' | 'US_STATE' | 'STANDARD_GLOBAL';
+
+export class UnknownTaxJurisdictionError extends Error {
+  readonly country: string;
+  readonly postalCode: string;
+
+  constructor(country: string, postalCode: string) {
+    const trimmed = postalCode.trim();
+    const detail = trimmed ? `postal code "${trimmed}"` : 'missing postal code';
+    super(
+      `Cannot compute US state sales tax for ${detail}: state is not in US_STATE_RATES and no merchant standardRate or customRates override was provided`,
+    );
+    this.name = 'UnknownTaxJurisdictionError';
+    this.country = country;
+    this.postalCode = postalCode;
+  }
+}
 
 export interface MerchantTaxRule {
   type: TaxRuleType;
@@ -12,7 +72,7 @@ export interface MerchantTaxRule {
 }
 
 export interface TaxCalculationInput {
-  subtotal: number;
+  subtotal: string;
   country?: string;
   postalCode?: string;
   classification?: ProductTaxClassification;
@@ -24,9 +84,9 @@ export interface TaxBreakdown {
   type: TaxRuleType;
   rate: number;
   percentage: number;
-  amount: number;
-  subtotal: number;
-  totalWithTax: number;
+  amount: string;
+  subtotal: string;
+  totalWithTax: string;
   receiptMetadata: {
     tax_type: string;
     tax_jurisdiction: string;
@@ -37,8 +97,8 @@ export interface TaxBreakdown {
     jurisdiction: string;
     rule: TaxRuleType;
     rate_formatted: string;
-    taxable_subtotal: number;
-    tax_collected: number;
+    taxable_subtotal: string;
+    tax_collected: string;
     currency: string;
   };
 }
@@ -109,6 +169,11 @@ export function lookupUSStateByPostalCode(postalCode: string): string | null {
   return null;
 }
 
+/**
+ * Calculates tax in integer minor units (stroops and basis points) from a
+ * decimal string subtotal. Half-cent ties are rounded half-up (away from zero):
+ * any remainder >= 0.5 cent rounds up to the next cent.
+ */
 export function calculateTax({
   subtotal,
   country = 'US',
@@ -116,6 +181,7 @@ export function calculateTax({
   classification = 'standard',
   rule,
 }: TaxCalculationInput): TaxBreakdown {
+  const subtotalStroops = toStroops(subtotal) ?? 0n;
   const normCountry = country.trim().toUpperCase();
   const ruleType =
     rule?.type ??
@@ -132,7 +198,7 @@ export function calculateTax({
   let rate = 0;
   let jurisdiction = normCountry;
 
-  if (!isExempt && subtotal > 0) {
+  if (!isExempt && subtotalStroops > 0n) {
     if (rule?.customRates && rule.customRates[normCountry] !== undefined) {
       rate = rule.customRates[normCountry];
     } else if (ruleType === 'EU_VAT') {
@@ -148,9 +214,11 @@ export function calculateTax({
       if (state && US_STATE_RATES[state] !== undefined) {
         rate = US_STATE_RATES[state];
         jurisdiction = `US-${state}`;
+      } else if (rule?.standardRate !== undefined) {
+        rate = rule.standardRate;
+        jurisdiction = 'US-CUSTOM';
       } else {
-        rate = rule?.standardRate ?? 0.05;
-        jurisdiction = state ? `US-${state}` : 'US-STANDARD';
+        throw new UnknownTaxJurisdictionError(normCountry, postalCode);
       }
     } else if (ruleType === 'STANDARD_GLOBAL') {
       rate = rule?.standardRate ?? 0.08;
@@ -161,30 +229,43 @@ export function calculateTax({
     }
   }
 
-  const percentage = Math.round(rate * 10000) / 100;
-  const amount = Math.round(subtotal * rate * 100) / 100;
-  const totalWithTax = Math.round((subtotal + amount) * 100) / 100;
+  const taxRateBps = Math.round(rate * 10_000);
+  const percentage = taxRateBps / 100;
+  const rateFraction = rateToFraction(rate);
+  const taxCents =
+    subtotalStroops > 0n && rateFraction.numerator > 0n
+      ? divideRoundHalfUp(
+          subtotalStroops * rateFraction.numerator,
+          rateFraction.denominator * STROOPS_PER_CENT,
+        )
+      : 0n;
+  const taxStroops = taxCents * STROOPS_PER_CENT;
+  const totalStroops = subtotalStroops + taxStroops;
+
+  const formattedSubtotal = formatStroopsDecimal(subtotalStroops);
+  const formattedAmount = formatStroopsDecimal(taxStroops);
+  const formattedTotal = formatStroopsDecimal(totalStroops);
 
   return {
     jurisdiction,
     type: ruleType,
     rate,
     percentage,
-    amount,
-    subtotal,
-    totalWithTax,
+    amount: formattedAmount,
+    subtotal: formattedSubtotal,
+    totalWithTax: formattedTotal,
     receiptMetadata: {
       tax_type: ruleType,
       tax_jurisdiction: jurisdiction,
-      tax_rate_bps: Math.round(rate * 10000),
-      tax_amount: amount.toFixed(2),
+      tax_rate_bps: taxRateBps,
+      tax_amount: formattedAmount,
     },
     accountingExport: {
       jurisdiction,
       rule: ruleType,
-      rate_formatted: `${percentage.toFixed(2)}%`,
-      taxable_subtotal: subtotal,
-      tax_collected: amount,
+      rate_formatted: formatBpsAsPercent(taxRateBps),
+      taxable_subtotal: formattedSubtotal,
+      tax_collected: formattedAmount,
       currency: 'USDC',
     },
   };

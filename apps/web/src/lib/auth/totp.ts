@@ -424,10 +424,16 @@ export async function disableTotp(client: Client, merchantId: number): Promise<v
 /**
  * Redeems one backup code, marking it consumed so it cannot be reused.
  *
- * The consumed code is removed in the same UPDATE that confirms the match,
- * and the UPDATE is guarded by array-containment so two concurrent
- * submissions of the same code cannot both succeed: whichever statement runs
- * second no longer finds the code in the array and updates zero rows.
+ * The consumed hash is removed directly in PostgreSQL via `array_remove` in
+ * a single `UPDATE` guarded by array-containment (`@>`), without writing a
+ * list computed from an earlier read. Under PostgreSQL's default
+ * `READ COMMITTED` isolation, a concurrent `UPDATE` on the same merchant row
+ * waits for the row lock and then re-evaluates both the `WHERE` predicate and
+ * `array_remove` against the newly committed row:
+ * - Two concurrent redemptions of the same code yield one updated row (`true`)
+ *   and one zero-row update (`false`).
+ * - Two concurrent redemptions of different codes both succeed and remove only
+ *   their own hash, never restoring a code consumed by the other transaction.
  */
 export async function redeemBackupCode(
   client: Client,
@@ -440,13 +446,12 @@ export async function redeemBackupCode(
   const matched = record.backupCodeHashes.find((stored) => verifyBackupCodeHash(code, stored));
   if (!matched) return false;
 
-  const remaining = record.backupCodeHashes.filter((h) => h !== matched);
   await ensureTotpSchema(client);
   const res = await client.query(
     `UPDATE merchant_totp
-     SET backup_code_hashes = $2
-     WHERE merchant_id = $1 AND backup_code_hashes @> $3`,
-    [merchantId, remaining, [matched]],
+     SET backup_code_hashes = array_remove(backup_code_hashes, $2::text)
+     WHERE merchant_id = $1 AND backup_code_hashes @> ARRAY[$2::text]`,
+    [merchantId, matched],
   );
   return (res.rowCount ?? 0) > 0;
 }

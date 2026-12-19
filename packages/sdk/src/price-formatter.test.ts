@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   toStroops,
   fromStroops,
-  formatPrice,
+  formatStroops,
   formatPriceCompact,
   assetSymbol,
   TOKENS,
@@ -44,43 +44,50 @@ describe('toStroops / fromStroops', () => {
   });
 });
 
-describe('formatPrice', () => {
+describe('formatStroops', () => {
   it('formats XLM with symbol', () => {
-    expect(formatPrice('12500000', 'native')).toBe('1.25 XLM');
+    expect(formatStroops('12500000', 'native')).toBe('1.25 XLM');
   });
 
   it('formats USDC with symbol', () => {
-    expect(formatPrice('10000000', 'USDC')).toBe('1.00 USDC');
+    expect(formatStroops('10000000', 'USDC')).toBe('1.00 USDC');
   });
 
   it('groups thousands', () => {
-    expect(formatPrice('12345678000000', 'native')).toBe('1,234,567.80 XLM');
+    expect(formatStroops('12345678000000', 'native')).toBe('1,234,567.80 XLM');
   });
 
   it('handles small amounts with many decimals', () => {
-    expect(formatPrice('1', 'native')).toBe('0.0000001 XLM');
+    expect(formatStroops('1', 'native')).toBe('0.0000001 XLM');
   });
 
   it('returns input unchanged when unparseable', () => {
-    expect(formatPrice('n/a', 'native')).toBe('n/a');
+    expect(formatStroops('n/a', 'native')).toBe('n/a');
+  });
+
+  it('rejects a decimal amount: it is not a stroop count (#984)', () => {
+    expect(formatStroops('1.25', 'native')).toBe('1.25');
+    const stroops = toStroops('1.25');
+    expect(stroops).not.toBeNull();
+    expect(formatStroops(String(stroops), 'native')).toBe('1.25 XLM');
   });
 
   it('defaults to XLM when no asset provided', () => {
-    expect(formatPrice('10000000')).toBe('1.00 XLM');
+    expect(formatStroops('10000000')).toBe('1.00 XLM');
   });
 
   it('handles unknown assets by using the asset code as symbol', () => {
-    expect(formatPrice('50000000', 'BTC:GA...')).toBe('5.00 BTC');
+    expect(formatStroops('50000000', 'BTC:GA...')).toBe('5.00 BTC');
   });
 
   it('formats hyphen-delimited USDC identifiers with the token symbol', () => {
     expect(
-      formatPrice('10000000', 'USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN'),
+      formatStroops('10000000', 'USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN'),
     ).toBe('1.00 USDC');
   });
 
   it('handles unknown hyphen-delimited assets by using the asset code as symbol', () => {
-    expect(formatPrice('50000000', 'BTC-GA...')).toBe('5.00 BTC');
+    expect(formatStroops('50000000', 'BTC-GA...')).toBe('5.00 BTC');
   });
 });
 

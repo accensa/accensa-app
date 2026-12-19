@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Lock, Send, Trash2 } from 'lucide-react';
-import { readStatus, truncateAddress } from '@/lib/freighter';
+import { readStatus, signMessage, truncateAddress } from '@/lib/freighter';
 import { SecureChatClient, type UnlockResult } from '@/lib/chat/secure-chat';
 import type { ChatMessage, StorageLike } from '@/lib/chat/session';
 
@@ -35,8 +35,8 @@ class MemoryStorage implements StorageLike {
  * End-to-end encrypted support chat.
  *
  * The merchant's Stellar wallet unlocks (or creates) an encrypted session;
- * messages are sealed with AES-256-GCM derived from the wallet address before
- * they are stored, and only ciphertext is ever persisted.
+ * messages are sealed with AES-256-GCM derived from a wallet signature over
+ * the chat challenge before they are stored, and only ciphertext is ever persisted.
  */
 export function SecureChat({ className = '' }: { className?: string }) {
   const clientRef = useRef<SecureChatClient | null>(null);
@@ -64,7 +64,11 @@ export function SecureChat({ className = '' }: { className?: string }) {
       }
       const client = new SecureChatClient(storage());
       clientRef.current = client;
-      const result: UnlockResult = await client.unlock(wallet.address);
+      const result: UnlockResult = await client.unlock(wallet.address, async (challenge) => {
+        const signature = await signMessage(challenge, { address: wallet.address });
+        if (!signature) throw new Error('Wallet did not return a signature for the chat key');
+        return signature;
+      });
       if (!live) return;
       if (result.kind === 'unlocked') {
         setMerchantAddress(wallet.address);
@@ -177,7 +181,7 @@ export function SecureChat({ className = '' }: { className?: string }) {
               Connect your Freighter wallet to start an encrypted support conversation.
             </p>
             <p className="mt-2 text-xs text-slate-400 dark:text-slate-500">
-              The chat key is derived from your wallet address — no message is ever stored in
+              The chat key is derived from a wallet signature — no message is ever stored in
               plaintext.
             </p>
           </div>
