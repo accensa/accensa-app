@@ -47,8 +47,10 @@ export async function verifyAuth(
     return { valid: false, error: 'No authorization header' };
   }
 
+  // The HTTP authentication scheme is case-insensitive (RFC 7235 §2.1):
+  // clients may legitimately send `bearer` or `BEARER`.
   const parts = authHeader.split(' ');
-  if (parts.length !== 2 || parts[0] !== 'Bearer') {
+  if (parts.length !== 2 || parts[0].toLowerCase() !== 'bearer') {
     return { valid: false, error: 'Invalid authorization format' };
   }
 
