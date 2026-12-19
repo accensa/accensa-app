@@ -1,5 +1,6 @@
 import type { Client } from 'pg';
 import { logger } from '../log.ts';
+import { STALE_DELIVERING_MS } from './constants.ts';
 import { WebhookDeliveryError } from './errors.ts';
 import { canonicalPayload } from './payload.ts';
 import type { DueDeliveryRow, PaymentPayload } from './types.ts';
@@ -43,7 +44,9 @@ export async function resetStaleDelivering(client: Client): Promise<void> {
     await client.query(
       `UPDATE webhook_deliveries
        SET status = 'pending', updated_at = now()
-       WHERE status = 'delivering' AND updated_at < now() - interval '1 minute'`,
+       WHERE status = 'delivering'
+         AND updated_at < now() - $1::int * interval '1 millisecond'`,
+      [STALE_DELIVERING_MS],
     );
   } catch (e) {
     logger.error('Failed to reset delivering deliveries', {

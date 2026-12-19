@@ -88,6 +88,30 @@ describe('PostgresZanzibarStore (#180)', () => {
   });
 });
 
+describe('relation → permission table (#995)', () => {
+  const ALL = Object.values(PERMISSIONS);
+  const VIEW = [PERMISSIONS.VIEW_PAYMENTS, PERMISSIONS.VIEW_DASHBOARD];
+  // The schema defines owner, editor and viewer only; `admin` is not a
+  // relation in SPICEDB_SCHEMA, so it grants nothing like any unknown value.
+  const table: [string, string[]][] = [
+    ['owner', ALL],
+    ['admin', []],
+    ['editor', [PERMISSIONS.EDIT_MERCHANT, ...VIEW]],
+    ['viewer', VIEW],
+    ['pending', []],
+    ['constructor', []],
+  ];
+
+  it.each(table)('%s grants exactly its documented permissions', async (relation, granted) => {
+    const store = new PostgresZanzibarStore(
+      fakeClient([{ relation, user: 'user:u_abc' }]) as never,
+    );
+    for (const p of ALL) {
+      expect(await store.check('merchant:1', p, 'user:u_abc')).toBe(granted.includes(p));
+    }
+  });
+});
+
 describe('schema helpers', () => {
   it('permissionOf accepts known permissions and rejects unknown ones', () => {
     expect(permissionOf('view_payments')).toBe('view_payments');

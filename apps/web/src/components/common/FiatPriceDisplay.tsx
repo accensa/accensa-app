@@ -4,11 +4,17 @@ import { useEffect, useState } from 'react';
 import {
   FIAT_CURRENCIES,
   formatFiatAmount,
+  MAX_STALE_AGE_MS,
   type ExchangeRateSnapshot,
   type FiatCurrency,
 } from '@/lib/rates/exchangeRateService';
 
 const STORAGE_KEY = 'accensa.exchange-rates.v1';
+
+function isUsableCachedSnapshot(snapshot: ExchangeRateSnapshot): boolean {
+  const ageMs = Date.now() - Date.parse(snapshot.fetchedAt);
+  return Number.isFinite(ageMs) && ageMs <= MAX_STALE_AGE_MS;
+}
 
 export function FiatPriceDisplay({ amountUsd }: { amountUsd: number }) {
   const [snapshot, setSnapshot] = useState<ExchangeRateSnapshot | null>(null);
@@ -20,7 +26,10 @@ export function FiatPriceDisplay({ amountUsd }: { amountUsd: number }) {
     let cachedSnapshot: ExchangeRateSnapshot | null = null;
     try {
       const cached = localStorage.getItem(STORAGE_KEY);
-      if (cached) cachedSnapshot = JSON.parse(cached) as ExchangeRateSnapshot;
+      if (cached) {
+        const parsed = JSON.parse(cached) as ExchangeRateSnapshot;
+        if (isUsableCachedSnapshot(parsed)) cachedSnapshot = parsed;
+      }
     } catch {
       // Ignore unavailable or malformed browser storage.
     }

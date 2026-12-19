@@ -1,5 +1,6 @@
 import { createPrivateKey, createPublicKey, verify as edVerify } from 'node:crypto';
 import { describe, it, expect, vi } from 'vitest';
+import { logger } from '../log.ts';
 import { attemptDelivery } from './transport.ts';
 
 const KEY_32_BYTES = '11'.repeat(32);
@@ -33,6 +34,7 @@ describe('attemptDelivery — the extracted HTTP edge of deliverDue (#350)', () 
       error: null,
       retryAfter: null,
       transportError: false,
+      signingError: false,
     });
     expect(outcome.durationMs).toBeGreaterThanOrEqual(0);
     const [, init] = fetchImpl.mock.calls[0]!;
@@ -64,6 +66,7 @@ describe('attemptDelivery — the extracted HTTP edge of deliverDue (#350)', () 
     expect(outcome.error).toBe('HTTP 503');
     expect(outcome.retryAfter).toBe('12');
     expect(outcome.transportError).toBe(false);
+    expect(outcome.signingError).toBe(false);
   });
 
   it('collapses a rejected fetch into a retryable transport error', async () => {
@@ -77,24 +80,41 @@ describe('attemptDelivery — the extracted HTTP edge of deliverDue (#350)', () 
       error: 'ECONNRESET',
       retryAfter: null,
       transportError: true,
+      signingError: false,
     });
     expect(outcome.durationMs).toBeGreaterThanOrEqual(0);
   });
 
-  // Edge case the inline block used to hide: a signing failure must not throw
-  // out of deliverDue — the row is malformed input, and the batch continues.
-  it('collapses a signing failure into the same transport-error shape', async () => {
+  it('reports a signing failure as a signingError without logging the key', async () => {
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
     const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null, { status: 200 }));
-    const outcome = await attemptDelivery({
-      ...base,
-      signingKey: 'not-a-32-byte-key',
-      fetchImpl,
-      timeoutMs: 1_000,
-    });
+    const badKey = 'not-a-32-byte-key-secret-value';
+    try {
+      const outcome = await attemptDelivery({
+        ...base,
+        signingKey: badKey,
+        fetchImpl,
+        timeoutMs: 1_000,
+      });
 
-    expect(outcome.transportError).toBe(true);
-    expect(outcome.error).toContain('WEBHOOK_SIGNING_KEY');
-    expect(fetchImpl).not.toHaveBeenCalled();
+      expect(outcome.statusCode).toBeNull();
+      expect(outcome.transportError).toBe(false);
+      expect(outcome.signingError).toBe(true);
+      expect(outcome.error).toContain('WEBHOOK_SIGNING_KEY');
+      expect(fetchImpl).not.toHaveBeenCalled();
+
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringMatching(/configuration/i),
+        expect.objectContaining({
+          id: base.id,
+          cause: 'configuration',
+          signingError: true,
+        }),
+      );
+      expect(JSON.stringify(errorSpy.mock.calls)).not.toContain(badKey);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it('gives up on a host that never answers, at the timeout', async () => {

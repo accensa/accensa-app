@@ -65,6 +65,13 @@ describe('formatPrice', () => {
     expect(formatPrice('n/a', 'native')).toBe('n/a');
   });
 
+  it('rejects a decimal amount: it is not a stroop count (#984)', () => {
+    expect(formatPrice('1.25', 'native')).toBe('1.25');
+    const stroops = toStroops('1.25');
+    expect(stroops).not.toBeNull();
+    expect(formatPrice(String(stroops), 'native')).toBe('1.25 XLM');
+  });
+
   it('defaults to XLM when no asset provided', () => {
     expect(formatPrice('10000000')).toBe('1.00 XLM');
   });
