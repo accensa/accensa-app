@@ -155,7 +155,7 @@ test.describe('dispute flow', () => {
     const message = `Merchant reply ${Date.now()}`;
 
     await page.goto('/merchant/disputes/DSP-MSG-905');
-    const input = page.getByLabel('Message');
+    const input = page.getByRole('textbox', { name: 'Message' });
     await expect(input).toBeVisible();
     await expect(page.getByTestId('dispute-chat-status')).toHaveText('Live');
 
