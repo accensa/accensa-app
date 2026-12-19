@@ -9,12 +9,22 @@ function base64UrlEncode(str: string): string {
     .replace(/\//g, '_');
 }
 
-async function createToken(payload: object, secret: string): Promise<string> {
-  const header = { alg: 'HS256', typ: 'JWT' };
-  const encodedHeader = base64UrlEncode(JSON.stringify(header));
-  const encodedPayload = base64UrlEncode(JSON.stringify(payload));
-  const data = `${encodedHeader}.${encodedPayload}`;
+/**
+ * base64url-encode `json` with trailing JSON-safe spaces so the encoded
+ * segment length has the requested remainder modulo four, i.e. the decoder
+ * has to restore a known number of `=` bytes:
+ * remainder 0 -> 0 padding bytes, remainder 3 -> 1, remainder 2 -> 2.
+ */
+function base64UrlWithRemainder(json: string, remainder: 0 | 2 | 3): string {
+  for (let extra = 0; extra < 8; extra += 1) {
+    const candidate = base64UrlEncode(json + ' '.repeat(extra));
+    if (candidate.length % 4 === remainder) return candidate;
+  }
+  throw new Error(`could not build a segment with remainder ${remainder}`);
+}
 
+/** HMAC-SHA256 `data` with `secret`, returned base64url without padding. */
+async function signData(data: string, secret: string): Promise<string> {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
     'raw',
@@ -24,13 +34,19 @@ async function createToken(payload: object, secret: string): Promise<string> {
     ['sign'],
   );
   const signature = await crypto.subtle.sign('HMAC', key, enc.encode(data));
-  const encodedSignature = Buffer.from(signature)
+  return Buffer.from(signature)
     .toString('base64')
     .replace(/=/g, '')
     .replace(/\+/g, '-')
     .replace(/\//g, '_');
+}
 
-  return `${data}.${encodedSignature}`;
+async function createToken(payload: object, secret: string): Promise<string> {
+  const header = { alg: 'HS256', typ: 'JWT' };
+  const encodedHeader = base64UrlEncode(JSON.stringify(header));
+  const encodedPayload = base64UrlEncode(JSON.stringify(payload));
+  const data = `${encodedHeader}.${encodedPayload}`;
+  return `${data}.${await signData(data, secret)}`;
 }
 
 describe('verify-auth', () => {
@@ -103,6 +119,49 @@ describe('verify-auth', () => {
       const result = await verifyToken('notbase64.badjson.sig', { secret, issuer });
       expect(result.valid).toBe(false);
       expect(result.error).toBeDefined();
+    });
+
+    const paddingCases: Array<[string, 0 | 2 | 3]> = [
+      ['no', 0],
+      ['one byte of', 3],
+      ['two bytes of', 2],
+    ];
+
+    it.each(paddingCases)(
+      'decodes a payload and signature with %s padding restored',
+      async (_label, remainder) => {
+        const now = Math.floor(Date.now() / 1000);
+        const payloadB64 = base64UrlWithRemainder(
+          JSON.stringify({ exp: now + 60, iss: issuer, merchantId: 'm-1' }),
+          remainder,
+        );
+        const headerB64 = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+        const data = `${headerB64}.${payloadB64}`;
+        // The HMAC-SHA256 signature is 43 base64url characters, so it always
+        // needs one `=` byte restored - the same path as a real token.
+        const token = `${data}.${await signData(data, secret)}`;
+
+        const result = await verifyToken(token, { secret, issuer });
+        expect(result.valid).toBe(true);
+        expect(result.payload).toMatchObject({ iss: issuer, merchantId: 'm-1' });
+        expect(result.expiresAt).toBe(now + 60);
+      },
+    );
+
+    it('rejects a segment containing a character outside the base64url alphabet', async () => {
+      const headerB64 = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+      const token = `${headerB64}.payload!with-an-exclamation.sig`;
+
+      const result = await verifyToken(token, { secret, issuer });
+      expect(result).toEqual({ valid: false, error: 'Invalid token format' });
+    });
+
+    it('rejects a segment whose length cannot be repaired by padding', async () => {
+      const headerB64 = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+      const token = `${headerB64}.A.sig`;
+
+      const result = await verifyToken(token, { secret, issuer });
+      expect(result).toEqual({ valid: false, error: 'Invalid token format' });
     });
   });
 

@@ -74,7 +74,7 @@ export async function verifyToken(
     const [headerB64, payloadB64, signatureB64] = parts;
 
     // Decode payload
-    const payloadJson = atob(payloadB64.replace(/-/g, '+').replace(/_/g, '/'));
+    const payloadJson = decodeBase64Url(payloadB64);
     const payload = JSON.parse(payloadJson) as Record<string, unknown>;
 
     // Check expiry
@@ -102,10 +102,7 @@ export async function verifyToken(
     );
 
     const data = encoder.encode(`${headerB64}.${payloadB64}`);
-    const signature = Uint8Array.from(
-      atob(signatureB64.replace(/-/g, '+').replace(/_/g, '/')),
-      (c) => c.charCodeAt(0),
-    );
+    const signature = Uint8Array.from(decodeBase64Url(signatureB64), (c) => c.charCodeAt(0));
 
     const valid = await crypto.subtle.verify('HMAC', key, signature, data);
 
@@ -124,6 +121,35 @@ export async function verifyToken(
       error: err instanceof Error ? err.message : 'Token verification failed',
     };
   }
+}
+
+/**
+ * Decode one base64url segment of a token (header, payload or signature).
+ *
+ * base64url omits the `=` padding that `atob` requires, and this helper
+ * restores it: an HMAC-SHA256 signature is always 43 base64 characters, so a
+ * decoder that only accepts lengths which are a multiple of four would reject
+ * the signature of every otherwise-valid token.
+ *
+ * The segment is validated first, so a character outside the base64url
+ * alphabet - or a remainder of one character, which no amount of padding can
+ * fix - raises this module's existing `Invalid token format` error instead of
+ * an engine-specific `atob` message.
+ *
+ * @throws Error('Invalid token format') when the segment cannot be decoded.
+ */
+function decodeBase64Url(segment: string): string {
+  if (!/^[A-Za-z0-9_-]*$/.test(segment)) {
+    throw new Error('Invalid token format');
+  }
+
+  const remainder = segment.length % 4;
+  if (remainder === 1) {
+    throw new Error('Invalid token format');
+  }
+
+  const base64 = segment.replace(/-/g, '+').replace(/_/g, '/');
+  return atob(base64 + '='.repeat((4 - remainder) % 4));
 }
 
 function normalizeMerchantClaim(value: unknown): string | null {
