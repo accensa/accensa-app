@@ -166,11 +166,7 @@ export async function allowCspReport(clientKey: string, now = Date.now()): Promi
   const current = existingHits ? existingHits.filter((hit) => hit > now - WINDOW_MS) : [];
 
   if (current.length >= MAX_REPORTS_PER_WINDOW) {
-    if (current.length === 0) {
-      localHits.delete(identifier);
-    } else {
-      localHits.set(identifier, current);
-    }
+    localHits.set(identifier, current);
     return false;
   }
 

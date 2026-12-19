@@ -68,7 +68,9 @@ function parseStroops(input: string): bigint | null {
  * Formats a stroop amount as a human-readable price with the token symbol.
  *
  * The input is a raw integer stroops count, as it appears on-chain and in the
- * indexer's rows.
+ * indexer's rows. A decimal amount such as `'1.25'` is not a stroop count:
+ * it is returned unchanged, like any other unparseable input (use
+ * {@link toStroops} to convert one first).
  *
  * ```ts
  * formatStroops('12500000', 'native')       // "1.25 XLM"
@@ -107,9 +109,9 @@ export function formatStroops(stroopsOrDecimal: string, asset: string = 'native'
  * formatPriceCompact('12500000')  // "1.25"
  * ```
  */
-export function formatPriceCompact(stroopsOrDecimal: string): string {
-  const stroops = parseStroops(stroopsOrDecimal);
-  if (stroops === null) return stroopsOrDecimal;
+export function formatPriceCompact(stroopCount: string): string {
+  const stroops = parseStroops(stroopCount);
+  if (stroops === null) return stroopCount;
 
   const fixed = fromStroops(stroops);
   const negative = fixed.startsWith('-');

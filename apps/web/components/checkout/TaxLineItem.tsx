@@ -9,7 +9,7 @@ import {
 } from '../../src/lib/tax/taxService';
 
 export interface TaxLineItemProps {
-  subtotal: number;
+  subtotal: string;
   country?: string;
   postalCode?: string;
   classification?: ProductTaxClassification;
@@ -32,11 +32,21 @@ export default function TaxLineItem({
   className = 'flex justify-between text-gray-600',
 }: TaxLineItemProps) {
   const ruleKey = JSON.stringify(rule ?? null);
-  const tax = React.useMemo(
-    () => calculateTax({ subtotal, country, postalCode, classification, rule }),
+  const taxResult = React.useMemo(() => {
+    try {
+      return {
+        tax: calculateTax({ subtotal, country, postalCode, classification, rule }),
+        error: null,
+      };
+    } catch (error) {
+      return {
+        tax: null,
+        error: error instanceof Error ? error.message : 'Tax is unavailable for this location',
+      };
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [subtotal, country, postalCode, classification, ruleKey],
-  );
+  }, [subtotal, country, postalCode, classification, ruleKey]);
+  const tax = taxResult.tax;
 
   const cbRef = React.useRef(onTaxCalculated);
   React.useEffect(() => {
@@ -44,8 +54,19 @@ export default function TaxLineItem({
   });
 
   React.useEffect(() => {
-    cbRef.current?.(tax);
+    if (tax) cbRef.current?.(tax);
   }, [tax]);
+
+  if (!tax) {
+    return (
+      <div className={className} data-testid="checkout-tax-line" role="status">
+        <span data-testid="checkout-tax-label">Estimated Tax</span>
+        <span data-testid="checkout-tax-amount" title={taxResult.error}>
+          Unavailable for this location
+        </span>
+      </div>
+    );
+  }
 
   const label =
     tax.type === 'EU_VAT'
@@ -57,9 +78,9 @@ export default function TaxLineItem({
   return (
     <div className={className} data-testid="checkout-tax-line">
       <span data-testid="checkout-tax-label">
-        {label} ({tax.percentage.toFixed(2)}%)
+        {label} ({tax.accountingExport.rate_formatted})
       </span>
-      <span data-testid="checkout-tax-amount">${tax.amount.toFixed(2)}</span>
+      <span data-testid="checkout-tax-amount">${tax.amount}</span>
     </div>
   );
 }

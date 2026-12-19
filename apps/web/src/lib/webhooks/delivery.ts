@@ -1,6 +1,6 @@
 import type { Client } from 'pg';
 import { logger } from '../log.ts';
-import { ATTEMPT_TIMEOUT_MS } from './constants.ts';
+import { ATTEMPT_TIMEOUT_MS, DELIVERY_BUDGET_MS } from './constants.ts';
 import { WebhookDeliveryError } from './errors.ts';
 import { canonicalPayload } from './payload.ts';
 import {
@@ -37,7 +37,7 @@ export async function deliverDue(
   const now = opts.now ?? new Date();
   const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
   const timeoutMs = opts.timeoutMs ?? ATTEMPT_TIMEOUT_MS;
-  const budgetMs = opts.budgetMs ?? 8_000;
+  const budgetMs = opts.budgetMs ?? DELIVERY_BUDGET_MS;
   const deadline = Date.now() + budgetMs;
   const signingKey =
     opts.signingKey === undefined ? process.env.WEBHOOK_SIGNING_KEY : opts.signingKey;
@@ -71,17 +71,25 @@ export async function deliverDue(
         : Date.parse(String(row.created_at));
 
     if (!signingKey) {
+      const error = 'WEBHOOK_SIGNING_KEY is not configured; refusing to send an unsigned payload';
+      logger.error('Webhook signing failed due to configuration error', {
+        id: row.id,
+        cause: 'configuration',
+        signingError: true,
+        error,
+      });
       try {
         await recordAttempt(client, {
           id: Number(row.id),
           attemptNumber,
           statusCode: null,
-          error: 'WEBHOOK_SIGNING_KEY is not configured; refusing to send an unsigned payload',
+          error,
           durationMs: 0,
           createdAtMs,
           nowMs: Date.now(),
           retryAfter: null,
-          transportError: true,
+          transportError: false,
+          signingError: true,
         });
       } catch (e) {
         logger.error('Failed to record unsigned payload attempt', {
@@ -113,6 +121,7 @@ export async function deliverDue(
         nowMs: Date.now(),
         retryAfter: outcome.retryAfter,
         transportError: outcome.transportError,
+        signingError: outcome.signingError,
       });
       if (terminal.status === 'delivered') delivered++;
       else if (terminal.status === 'failed' || terminal.status === 'dead_letter') failed++;
@@ -141,11 +150,12 @@ export async function recordAttempt(
     nowMs: number;
     retryAfter: string | null;
     transportError: boolean;
+    signingError?: boolean;
   },
 ): Promise<AttemptResult> {
   try {
     const ok = input.statusCode !== null && input.statusCode >= 200 && input.statusCode < 300;
-    const retry = !ok && shouldRetry(input.statusCode, input.transportError);
+    const retry = !ok && shouldRetry(input.statusCode, input.transportError, input.signingError);
     const next = retry
       ? nextRetryAt({
           attempt: input.attemptNumber,
