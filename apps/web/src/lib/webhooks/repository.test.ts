@@ -1,7 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { Client } from 'pg';
 import { ATTEMPT_TIMEOUT_MS, DELIVERY_BUDGET_MS, STALE_DELIVERING_MS } from './constants.ts';
-import { fetchDueDeliveries, pendingDue, persistAttempt, resetStaleDelivering } from './repository.ts';
+import {
+  fetchDueDeliveries,
+  pendingDue,
+  persistAttempt,
+  resetStaleDelivering,
+} from './repository.ts';
 
 describe('resetStaleDelivering (#996)', () => {
   it('outlasts the longest a live worker can hold a claim', () => {
