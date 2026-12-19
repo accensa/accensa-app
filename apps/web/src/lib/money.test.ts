@@ -146,4 +146,14 @@ describe('assetLabel', () => {
       'USDC',
     );
   });
+
+  it('takes the code from a hyphen-delimited identifier', () => {
+    expect(assetLabel('USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN')).toBe(
+      'USDC',
+    );
+  });
+
+  it('uses a named fallback for an issuer-only identifier', () => {
+    expect(assetLabel('GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN')).toBe('UNKNOWN');
+  });
 });

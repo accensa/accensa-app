@@ -9,10 +9,12 @@
  *
  *   formatPrice('1234567.8912345', 7);           // "1,234,567.8912345"
  *   formatPriceWithSymbol('0.5', 7, 'USDC');     // "0.5000000 USDC"
- *   parseAssetCode('EURC-GDXE...');               // "EURC"
+ *   parseAssetCode('EURC:GDXE...');               // "EURC"
  */
 
-import { fromStroops, toStroops } from './price-formatter';
+import { fromStroops, parseAssetCode, toStroops } from './price-formatter';
+
+export { parseAssetCode, UNKNOWN_ASSET_CODE } from './price-formatter';
 
 /** Default decimal precision for Stellar native asset (XLM). */
 export const XLM_DECIMALS = 7;
@@ -86,25 +88,6 @@ export function formatPriceWithSymbol(
 ): string {
   const formatted = formatPrice(amount, decimals, locale);
   return `${formatted} ${symbol}`;
-}
-
-/**
- * Parse the asset code from a Stellar asset identifier.
- *
- * Accepts:
- *   - "XLM" (native)
- *   - "USDC-GDXY..." (alphanumeric with issuer)
- *   - "GDXY..." (pure issuer, returns first 4 chars)
- *
- * @param asset Asset string from the indexer
- */
-export function parseAssetCode(asset: string | null | undefined): string {
-  if (!asset || asset === 'native') return 'XLM';
-  const dashIdx = asset.indexOf('-');
-  if (dashIdx > 0) return asset.substring(0, dashIdx);
-  // Pure issuer key — use first 4 chars as short code
-  if (asset.length > 4) return asset.substring(0, 4);
-  return asset;
 }
 
 /**

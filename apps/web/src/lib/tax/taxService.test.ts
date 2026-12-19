@@ -154,7 +154,7 @@ describe('taxService', () => {
     it('throws UnknownTaxJurisdictionError for a US ZIP outside US_STATE_RATES', () => {
       expect(() =>
         calculateTax({
-          subtotal: 100,
+          subtotal: '100',
           country: 'US',
           postalCode: '02134',
           rule: { type: 'US_STATE' },
@@ -163,7 +163,7 @@ describe('taxService', () => {
 
       expect(() =>
         calculateTax({
-          subtotal: 100,
+          subtotal: '100',
           country: 'US',
           postalCode: '80202',
         }),
@@ -172,21 +172,21 @@ describe('taxService', () => {
 
     it('uses a merchant-supplied standardRate for an unknown US state', () => {
       const result = calculateTax({
-        subtotal: 100,
+        subtotal: '100',
         country: 'US',
         postalCode: '02134',
         rule: { type: 'US_STATE', standardRate: 0.0625 },
       });
 
       expect(result.rate).toBe(0.0625);
-      expect(result.amount).toBe(6.25);
-      expect(result.totalWithTax).toBe(106.25);
+      expect(result.amount).toBe('6.25');
+      expect(result.totalWithTax).toBe('106.25');
       expect(result.jurisdiction).toBe('US-CUSTOM');
     });
 
     it('preserves the exempt path for a US ZIP outside US_STATE_RATES', () => {
       const result = calculateTax({
-        subtotal: 100,
+        subtotal: '100',
         country: 'US',
         postalCode: '02134',
         classification: 'exempt',
@@ -194,8 +194,8 @@ describe('taxService', () => {
       });
 
       expect(result.rate).toBe(0);
-      expect(result.amount).toBe(0);
-      expect(result.totalWithTax).toBe(100);
+      expect(result.amount).toBe('0.00');
+      expect(result.totalWithTax).toBe('100.00');
     });
   });
 

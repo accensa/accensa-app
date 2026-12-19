@@ -130,6 +130,19 @@ The SDK publishes several independent subpaths so you can import only what you n
 - `@accensa/sdk/subscription` — Subscription management helpers
 - `@accensa/sdk/session/express` — Express session helpers
 
+### Formatting prices
+
+Use `formatStroops` for raw integer stroop amounts from the ledger, and
+`formatPrice` from `@accensa/sdk/currency` for decimal amount strings:
+
+```ts
+import { formatStroops } from '@accensa/sdk';
+import { formatPrice } from '@accensa/sdk/currency';
+
+formatStroops('12500000', 'native'); // "1.25 XLM"
+formatPrice('12.5', 7); // "12.5"
+```
+
 ## API Reference
 
 ### `createSettleHook(options)`
