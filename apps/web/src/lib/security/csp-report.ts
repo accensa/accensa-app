@@ -43,6 +43,18 @@ const limiter = redis
  */
 export const MAX_TRACKED_CLIENTS = 10_000;
 
+/**
+ * Maximum number of distinct report fingerprints retained simultaneously in
+ * the process-local dedupe map. Memory justification: a fingerprint is a
+ * 64-character SHA-256 hex key and the value is a single expiry timestamp,
+ * so an entry costs roughly 150-250 bytes in V8. A cap of 10,000 entries
+ * bounds the map to ~2-3MB - the same order of magnitude as the
+ * MAX_TRACKED_CLIENTS cap beside it - so a flood of unique, attacker-supplied
+ * violations can no longer grow the map without bound between sweeps, even
+ * from a client that stays under the rate limiter.
+ */
+export const MAX_TRACKED_FINGERPRINTS = 10_000;
+
 const localHits = new Map<string, number[]>();
 const localDedupe = new Map<string, number>();
 
@@ -51,6 +63,14 @@ const localDedupe = new Map<string, number>();
  */
 export function getLocalHitsSizeForTests(): number {
   return localHits.size;
+}
+
+/**
+ * Test hook: returns the number of fingerprints currently held in the
+ * process-local dedupe map.
+ */
+export function getLocalDedupeSizeForTests(): number {
+  return localDedupe.size;
 }
 
 function boundedString(value: unknown): string {
@@ -206,6 +226,17 @@ export async function claimCspReportFingerprint(
     if (expiresAt <= now) localDedupe.delete(cached);
   }
   if (localDedupe.has(fingerprint)) return false;
+
+  // Reports are attacker-supplied, so the map is bounded the way the rate
+  // limiter beside it is bounded: when the cap is reached, the oldest entry
+  // is evicted to make room. Entries are inserted in arrival order and never
+  // re-inserted, and the sweep above has already dropped everything expired,
+  // so the first key is the least recently recorded live fingerprint.
+  if (localDedupe.size >= MAX_TRACKED_FINGERPRINTS) {
+    const oldestFingerprint = localDedupe.keys().next().value;
+    if (oldestFingerprint !== undefined) localDedupe.delete(oldestFingerprint);
+  }
+
   localDedupe.set(fingerprint, now + DEDUPE_MS);
   return true;
 }
