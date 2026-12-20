@@ -52,7 +52,7 @@ jobs:
       # whichever node happens to be active first is not. 11.28.5 is what
       # `pnpm@11` resolves to on npm today, so the toolchain is unchanged.
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 11.28.5
 
