@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { verifyAuth, verifyToken, extractMerchantId } from './verify-auth';
 
 function base64UrlEncode(str: string): string {
@@ -127,6 +127,70 @@ describe('verify-auth', () => {
       const token = await createToken({ iss: issuer }, secret);
       const result = await verifyToken(token, { secret, issuer });
       expect(result).toEqual({ valid: false, error: 'Missing exp claim' });
+    });
+
+    describe('not-before claim', () => {
+      const fixedNow = 1_700_000_000;
+
+      async function verifyAtFixedNow(payload: object, clockTolerance?: number) {
+        const token = await createToken(payload, secret);
+        const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(fixedNow * 1000);
+        try {
+          return await verifyToken(
+            token,
+            clockTolerance === undefined ? { secret, issuer } : { secret, issuer, clockTolerance },
+          );
+        } finally {
+          nowSpy.mockRestore();
+        }
+      }
+
+      it('accepts a token whose nbf is in the past', async () => {
+        const result = await verifyAtFixedNow({
+          exp: fixedNow + 3600,
+          nbf: fixedNow - 10,
+          iss: issuer,
+        });
+        expect(result.valid).toBe(true);
+      });
+
+      it('accepts a token with nbf inside the clock tolerance', async () => {
+        const result = await verifyAtFixedNow(
+          { exp: fixedNow + 3600, nbf: fixedNow + 10, iss: issuer },
+          30,
+        );
+        expect(result.valid).toBe(true);
+      });
+
+      it('accepts a token with nbf exactly at the clock tolerance boundary', async () => {
+        const result = await verifyAtFixedNow(
+          { exp: fixedNow + 3600, nbf: fixedNow + 30, iss: issuer },
+          30,
+        );
+        expect(result.valid).toBe(true);
+      });
+
+      it('rejects a token whose nbf is later than now plus clockTolerance', async () => {
+        const result = await verifyAtFixedNow(
+          { exp: fixedNow + 3600, nbf: fixedNow + 31, iss: issuer },
+          30,
+        );
+        expect(result).toEqual({ valid: false, error: 'Token not yet valid' });
+      });
+
+      it.each([
+        ['a string', '3600'],
+        ['null', null],
+        ['a boolean', true],
+        ['an object', { at: 1 }],
+      ])('rejects a token whose nbf claim is %s', async (_label, nbf) => {
+        const result = await verifyAtFixedNow({
+          exp: fixedNow + 3600,
+          nbf,
+          iss: issuer,
+        });
+        expect(result).toEqual({ valid: false, error: 'Invalid nbf claim' });
+      });
     });
 
     it.each([
