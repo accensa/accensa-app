@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   allowCspReport,
   claimCspReportFingerprint,
+  getLocalDedupeSizeForTests,
   getLocalHitsSizeForTests,
   isHighSeverityCspViolation,
   MAX_TRACKED_CLIENTS,
+  MAX_TRACKED_FINGERPRINTS,
   parseCspViolation,
   resetCspReportStateForTests,
 } from './csp-report';
@@ -66,7 +68,31 @@ describe('CSP report handling', () => {
 
     expect(await claimCspReportFingerprint('same-report', 1_000)).toBe(true);
     expect(await claimCspReportFingerprint('same-report', 1_001)).toBe(false);
+    // Still inside the ten minute DEDUPE_MS window...
+    expect(await claimCspReportFingerprint('same-report', 600_000)).toBe(false);
+    // ...and claimable again once it lapses.
     expect(await claimCspReportFingerprint('same-report', 602_000)).toBe(true);
+  });
+
+  it('bounds the dedupe map to the cap and evicts the oldest fingerprint', async () => {
+    const now = 10_000;
+    const total = MAX_TRACKED_FINGERPRINTS + 50;
+
+    for (let i = 0; i < total; i += 1) {
+      expect(await claimCspReportFingerprint(`fingerprint-${i}`, now)).toBe(true);
+      expect(getLocalDedupeSizeForTests()).toBeLessThanOrEqual(MAX_TRACKED_FINGERPRINTS);
+    }
+
+    expect(getLocalDedupeSizeForTests()).toBe(MAX_TRACKED_FINGERPRINTS);
+
+    // The oldest fingerprint was evicted to stay under the cap, so it can be
+    // claimed again...
+    expect(await claimCspReportFingerprint('fingerprint-0', now)).toBe(true);
+    expect(getLocalDedupeSizeForTests()).toBe(MAX_TRACKED_FINGERPRINTS);
+
+    // ...while the newest one is still deduplicated.
+    expect(await claimCspReportFingerprint(`fingerprint-${total - 1}`, now)).toBe(false);
+    expect(getLocalDedupeSizeForTests()).toBe(MAX_TRACKED_FINGERPRINTS);
   });
 
   it('removes expired keys by a later call and shrinks the size', async () => {
