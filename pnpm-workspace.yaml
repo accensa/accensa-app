@@ -32,8 +32,11 @@ overrides:
   compression: 1.8.2
   cross-spawn: 7.1.1
   css-what: 8.1.0
+  domutils: 4.1.2
+  es-toolkit: 1.54.0
   fast-uri: 3.1.9
   follow-redirects: 1.16.3
+  http-cache-semantics: 4.3.0
   http-proxy-middleware: 2.0.12
   image-size: 2.0.3
   joi: 17.13.9
@@ -41,6 +44,7 @@ overrides:
   launch-editor: 2.14.2
   minimatch: 11.0.9
   nanoid: 3.3.18
+  parse5: 8.1.1
   postcss-selector-parser: 7.2.1
   proxy-addr: 2.0.8
   qs: 6.17.1
