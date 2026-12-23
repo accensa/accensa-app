@@ -244,7 +244,6 @@ export class PostgresZanzibarStore implements ZanzibarClient {
     // Only relations the schema defines grant anything; any other value
     // (a typo, `pending`, `admin`) grants nothing.
     for (const row of res.rows) {
-      if (typeof row.object === 'string' && row.object !== object) continue;
       if (typeof row.user === 'string' && !subjects.has(row.user)) continue;
       if (
         Object.hasOwn(RELATION_GRANTS, row.relation) &&
