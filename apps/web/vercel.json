@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "pnpm --filter @accensa/sdk build && pnpm run build",
   "crons": [
     {
       "path": "/api/sync",
