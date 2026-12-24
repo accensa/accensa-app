@@ -42,6 +42,14 @@ export const RELATION_GRANTS: Readonly<Record<string, readonly WildcardPermissio
 export type UserRef = string; // e.g. `user:u_abc`
 export type TupleKey = { object: string; relation: string; user: UserRef };
 
+/**
+ * Maximum number of group-membership hops the local Postgres store follows
+ * when resolving a subject's groups. A grant reachable only beyond this depth
+ * is denied. Cycles terminate immediately via the visited set; the cap bounds
+ * non-cyclic group chains as well.
+ */
+export const MAX_GROUP_DEPTH = 8;
+
 export interface ZanzibarClient {
   /** Checks whether `user` has `permission` on `object`. */
   check(object: string, permission: WildcardPermission, user: UserRef): Promise<boolean>;
@@ -204,14 +212,39 @@ export class PostgresZanzibarStore implements ZanzibarClient {
     const merchantId = objectId ? Number(objectId) : NaN;
     if (!Number.isInteger(merchantId) || merchantId <= 0) return false;
 
-    const res = await this.client.query<{ relation: string }>(
-      `SELECT relation FROM role_tuples WHERE merchant_id = $1 AND "user" = $2`,
-      [merchantId, user],
-    );
+    const res = await this.client.query<{
+      object?: string;
+      relation: string;
+      user?: string;
+    }>(`SELECT object, relation, "user" FROM role_tuples WHERE merchant_id = $1`, [merchantId]);
+
+    // Expand the subject through local group membership tuples. A membership
+    // tuple is (object = `group:<id>`, relation = `member`, user = subject):
+    // a user in `group:ops` matches a `group:ops#member` grant. Nested groups
+    // are followed breadth-first up to MAX_GROUP_DEPTH hops; the visited set
+    // also stops cycles from looping.
+    const subjects = new Set<UserRef>([user]);
+    let frontier = new Set<UserRef>([user]);
+    for (let depth = 0; depth < MAX_GROUP_DEPTH && frontier.size > 0; depth += 1) {
+      const next = new Set<UserRef>();
+      for (const row of res.rows) {
+        if (row.relation !== RELATIONS.MEMBER) continue;
+        if (!row.object?.startsWith(`${OBJECT_TYPES.GROUP}:`)) continue;
+        if (!row.user || !frontier.has(row.user)) continue;
+
+        const groupRef = `${row.object}#${row.relation}`;
+        if (!subjects.has(groupRef)) {
+          subjects.add(groupRef);
+          next.add(groupRef);
+        }
+      }
+      frontier = next;
+    }
 
     // Only relations the schema defines grant anything; any other value
     // (a typo, `pending`, `admin`) grants nothing.
     for (const row of res.rows) {
+      if (typeof row.user === 'string' && !subjects.has(row.user)) continue;
       if (
         Object.hasOwn(RELATION_GRANTS, row.relation) &&
         RELATION_GRANTS[row.relation].includes(permission)
