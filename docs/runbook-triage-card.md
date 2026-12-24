@@ -16,8 +16,8 @@ gh run list --workflow=sync.yml --limit 5
 gh run view <run-id> --log | grep -iE 'skippedLedgers|ledger range'
 ```
 
-**Then:** poll health for the affected merchant and current lag, the same curl
-`stale-check.yml` runs:
+**Then:** poll the overall health status, the same curl `stale-check.yml` runs
+(per-merchant lag is on the dashboard):
 
 ```bash
 curl -sS --max-time 30 -w '\n%{http_code}\n' "$HEALTH_URL"

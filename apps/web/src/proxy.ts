@@ -79,6 +79,7 @@ export default async function proxy(request: NextRequest) {
   const isPublicApi =
     path.startsWith('/api/verify') ||
     path === '/api/status' ||
+    path === '/api/health' ||
     path.startsWith('/api/auth') ||
     path.startsWith('/api/hook/') ||
     path.startsWith('/api/receipts/') ||

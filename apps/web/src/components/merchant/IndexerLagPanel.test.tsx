@@ -48,7 +48,7 @@ describe('IndexerLagPanel', () => {
     expect(screen.getByText('Sync age: 5 min ago')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(global.fetch).toHaveBeenCalledWith(
-      '/api/health',
+      '/api/health/details',
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   });
