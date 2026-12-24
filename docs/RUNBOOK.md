@@ -8,8 +8,11 @@ merchant-platform engineer**. For security-related escalation, contact
 [security@accensa.dev](mailto:security@accensa.dev) or use the direct-message
 route in [SECURITY.md](../SECURITY.md#reporting-a-vulnerability).
 
-`/api/health` returns `{ status, head, merchants: [{ lagLedgers, ageMs, status,
-reasons }] }` and a `503` when any merchant is `critical`.
+`/api/health` is public and returns only `{ status }`, the worst status across
+all merchants, with a `503` when it is `critical`. The figures (`lagLedgers`,
+`ageMs`, `reasons`) are on the merchant dashboard, which reads
+`/api/health/details` for the signed-in merchant; across all merchants, query
+`sync_state`. If the check itself fails, the cause is in the Vercel function log.
 
 ## `skippedLedgers > 0` — data permanently lost (incident, not a warning)
 
@@ -18,8 +21,8 @@ outside the Soroban RPC `getEvents` retention window (~121,000 ledgers on
 testnet, ~a week) before catching up, so the transfers in the gap were never
 seen and **no later run can reach them**.
 
-**Check:** the failing sync run's log for the ledger range; `/api/health` for
-current lag; which merchant(s).
+**Check:** the failing sync run's log for the ledger range; the dashboard or
+`sync_state` for current lag; which merchant(s).
 
 **Do:**
 

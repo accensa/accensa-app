@@ -64,7 +64,7 @@ export function IndexerLagPanel() {
 
     async function load() {
       try {
-        const response = await fetch('/api/health', {
+        const response = await fetch('/api/health/details', {
           cache: 'no-store',
           signal: controller.signal,
         });

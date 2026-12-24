@@ -6,10 +6,7 @@ import { describe, test } from 'node:test';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RUNBOOK = fs.readFileSync(path.join(ROOT, 'docs/RUNBOOK.md'), 'utf8');
-const HEALTH_ROUTE = fs.readFileSync(
-  path.join(ROOT, 'apps/web/src/app/api/health/route.ts'),
-  'utf8',
-);
+const HEALTH_ROUTE = fs.readFileSync(path.join(ROOT, 'apps/web/src/lib/indexer-health.ts'), 'utf8');
 const STALE_WORKFLOW = fs.readFileSync(
   path.join(ROOT, '.github/workflows/stale-check.yml'),
   'utf8',
